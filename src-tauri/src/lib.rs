@@ -4,6 +4,7 @@
 mod gpx;
 mod routing;
 mod tiles;
+mod update;
 
 use std::fs;
 use std::io::Write;
@@ -143,6 +144,36 @@ pub fn save_plan(
     gpx::parse(&text, &stem)
 }
 
+/// Asks GitHub for the latest release. Runs only when the user selects the version number.
+#[tauri::command]
+async fn check_for_updates() -> Result<update::UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(update::check)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Opens a GPX-Z release page in the default browser. Any other address is refused.
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    if !update::is_release_page(&url) {
+        return Err("Only GPX-Z release pages can be opened.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Couldn't open the browser: {e}. The release page is {url}"))
+}
+
 /// Finds a path along roads and trails between two points (`[lat, lon]`) with BRouter.
 #[tauri::command]
 async fn route_section(
@@ -235,6 +266,8 @@ pub fn run() {
             preview_plan,
             save_gpx,
             route_section,
+            check_for_updates,
+            open_release_page,
             take_open_requests
         ])
         .setup(move |app| {

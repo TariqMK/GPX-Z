@@ -14,6 +14,7 @@
   --text-3: #736c66;
   --focus: #2563eb;
   --danger: #b42318;
+  --accent: #c2410c;
   --casing: #ffffff;
   --map-empty: #ebe9e3;
   --grid: rgba(28, 25, 23, 0.06);
@@ -37,6 +38,7 @@
     --text-3: #8a847a;
     --focus: #6e9bff;
     --danger: #f97066;
+    --accent: #f07a4f;
     --casing: #1c1b1a;
     --map-empty: #242220;
     --grid: rgba(239, 235, 230, 0.05);
@@ -88,7 +90,7 @@ button {
 }
 
 .num,
-.version,
+.version-btn,
 .key-figures dd,
 .all-details dd,
 .file-meta,
@@ -233,9 +235,93 @@ kbd {
   font-size: 15px;
   font-weight: 600;
 }
-.version {
+.app {
+  position: relative;
+}
+/* The version is the update-check button. It looks like a muted label until pointed at. */
+.version-btn {
+  position: absolute;
+  top: 16px;
+  left: 70px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
   font-size: 12px;
   color: var(--text-3);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.version-btn:hover {
+  background: var(--line-strong);
+  color: var(--text-2);
+}
+.version-btn:disabled {
+  cursor: default;
+  background: none;
+}
+.version-btn.newer {
+  color: var(--accent);
+}
+
+.update-dialog {
+  width: min(420px, calc(100vw - 48px));
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.18);
+}
+.update-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+}
+.update-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.update-title {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.update-headline {
+  font-size: 15px;
+  font-weight: 500;
+  user-select: text;
+}
+.update-dialog.error .update-headline {
+  color: var(--danger);
+  font-size: 13px;
+}
+.update-detail {
+  color: var(--text-2);
+  user-select: text;
+}
+.update-notes summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.update-notes pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--chip);
+  font: 12px/1.5 inherit;
+  font-family: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.update-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .progress {

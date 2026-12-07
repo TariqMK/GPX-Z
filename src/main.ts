@@ -35,6 +35,16 @@ interface GpxFile {
   profile: ProfilePoint[];
 }
 
+interface UpdateInfo {
+  current: string;
+  latest: string;
+  url: string;
+  notes: string;
+  case: "newer" | "current" | "dev" | "branch";
+  headline: string;
+  detail: string;
+}
+
 interface AppInfo {
   version: string;
   data_dir: string;
@@ -861,8 +871,77 @@ void getCurrentWebview().onDragDropEvent((event) => {
   }
 });
 
+// ---------- Update check ----------
+// Runs only when the user selects the version. The Rust side asks GitHub once; nothing is downloaded.
+
+const versionBtn = $<HTMLButtonElement>("version");
+let versionText = "";
+
+/** Places the version button beside the title. It sits later in the page so it isn't the first Tab stop. */
+function placeVersion() {
+  const title = $("app-title").getBoundingClientRect();
+  const app = document.querySelector(".app")!.getBoundingClientRect();
+  const btn = versionBtn.getBoundingClientRect();
+  versionBtn.style.left = `${title.right - app.left + 2}px`;
+  versionBtn.style.top = `${title.top - app.top + title.height / 2 - btn.height / 2 + 1}px`;
+}
+
+function setVersion(v: string) {
+  versionText = v;
+  versionBtn.textContent = v;
+  versionBtn.setAttribute("aria-label", `Version ${v}`);
+  placeVersion();
+}
+
+async function checkForUpdates() {
+  if (versionBtn.disabled) return; // A check is already running.
+  versionBtn.disabled = true;
+  versionBtn.textContent = "checking…";
+  let result: { info: UpdateInfo } | { error: string };
+  try {
+    result = { info: await invoke<UpdateInfo>("check_for_updates") };
+  } catch (e) {
+    result = { error: typeof e === "string" ? e : `The check failed: ${e}` };
+  }
+  versionBtn.textContent = versionText;
+  versionBtn.disabled = false;
+
+  if ("info" in result && result.info.case === "newer") {
+    versionBtn.classList.add("newer");
+    versionBtn.title = `${result.info.latest} is available. Click for details.`;
+  }
+  showUpdateResult(result);
+}
+
+function showUpdateResult(result: { info: UpdateInfo } | { error: string }) {
+  const dialog = $<HTMLDialogElement>("update-dialog");
+  const info = "info" in result ? result.info : null;
+  const offersPage = !!info && info.case !== "current";
+  dialog.classList.toggle("error", !info);
+  $("update-headline").textContent = info ? info.headline : ("error" in result ? result.error : "");
+  $("update-detail").textContent = info?.detail ?? "";
+  $("update-detail").hidden = !info;
+  $("update-notes").textContent = info?.notes ?? "";
+  $("update-notes-wrap").hidden = !offersPage || !info?.notes;
+  ($("update-notes-wrap") as HTMLDetailsElement).open = false;
+  $("update-open").hidden = !offersPage;
+  dialog.returnValue = "";
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "open" || !info) return;
+    invoke("open_release_page", { url: info.url }).catch((e) =>
+      notice("Couldn't open the release page", { error: true, items: [String(e)] }),
+    );
+  };
+  dialog.showModal();
+  // The default button: Open release page when offered, otherwise Close.
+  (offersPage ? $("update-open") : dialog.querySelector<HTMLButtonElement>('button[value="close"]'))!.focus();
+}
+
+versionBtn.addEventListener("click", () => void checkForUpdates());
+window.addEventListener("resize", placeVersion);
+
 void invoke<AppInfo>("app_info").then((info) => {
-  $("version").textContent = `v${info.version}`;
+  setVersion(`v${info.version}`);
   if (info.data_dir_error) {
     notice("GPX-Z can't write to its data folder, so map tiles won't be saved for offline use", {
       error: true,

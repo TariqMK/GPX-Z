@@ -11,8 +11,7 @@
       <aside class="sidebar">
         <header class="sidebar-head">
           <div class="brand">
-            <h1>GPX-Z</h1>
-            <span class="version" id="version"></span>
+            <h1 id="app-title">GPX-Z</h1>
           </div>
           <button id="open-btn" class="btn" type="button">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -116,7 +115,26 @@
           </div>
         </section>
       </main>
+      <!-- The version button sits after the main content in the tab order; CSS places it beside the title. -->
+      <button id="version" class="version-btn" type="button" title="Check for updates" aria-describedby="version-desc"></button>
+      <span id="version-desc" hidden>Check GitHub for a newer release.</span>
     </div>
+
+    <dialog id="update-dialog" class="update-dialog" aria-labelledby="update-title">
+      <form method="dialog">
+        <h2 id="update-title" class="update-title">Check for updates</h2>
+        <p id="update-headline" class="update-headline"></p>
+        <p id="update-detail" class="update-detail"></p>
+        <details id="update-notes-wrap" class="update-notes">
+          <summary>Release notes</summary>
+          <pre id="update-notes"></pre>
+        </details>
+        <div class="update-actions">
+          <button class="btn small" type="submit" value="close">Close</button>
+          <button id="update-open" class="btn small primary" type="submit" value="open">Open release page</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -57,6 +57,7 @@ GPX-Z only reads the files you open. It never changes, moves or deletes them. **
 - The app keeps downloaded map images in `GPX-Z-data`. Areas you have already viewed work with no internet connection.
 - When you plan a route, a section set to **Follow paths** asks BRouter (brouter.de) for a path. The app sends only the two end points of that section, the activity (hiking, walking or cycling), and the app name and version. Like any website, BRouter also sees your internet address. Your files and the rest of the route are not sent.
 - Straight-line sections make no connection. A route planned with straight lines only stays on your computer.
+- When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
 - The app makes no other connections.
 
 ## Download
@@ -138,6 +139,12 @@ The exported file then shows in **Files** like any other file.
 
 > [!WARNING]
 > A planned route is not saved until you export it. To discard it, select the close button in its row. GPX-Z asks first if the route has points.
+
+### Check for updates
+1. Select the version number next to **GPX-Z** at the top of the sidebar.
+2. Read the result. If a newer version is available, select **Open release page** to download it from GitHub.
+
+The app checks only when you select the version number. It never downloads or installs anything itself.
 
 ## For developers
 

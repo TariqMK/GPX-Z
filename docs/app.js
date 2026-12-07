@@ -560,6 +560,7 @@ async function wireDownloads() {
 
 function start() {
   document.querySelectorAll("[data-kbd]").forEach((el) => (el.textContent = SHORTCUT));
+  document.querySelectorAll("[data-mod]").forEach((el) => (el.textContent = (isMac ? "⌘" : "Ctrl+") + el.dataset.mod));
   heroContours();
   const parts = [
     heroApp(document.getElementById("hero-window")),
