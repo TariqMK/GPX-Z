@@ -1,0 +1,26 @@
+{
+  "name": "gpx-z",
+  "private": true,
+  "version": "0.0.0-dev",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "check": "tsc --noEmit",
+    "tauri": "tauri",
+    "screenshots": "node assets/make_screenshots.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/leaflet": "^1.9.23",
+    "playwright": "1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

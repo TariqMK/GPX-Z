@@ -1,0 +1,265 @@
+//! GPX-Z app setup: the portable data folder, the commands the UI calls,
+//! the `tiles://` map protocol and the `--self-test` used by release builds.
+
+mod gpx;
+mod tiles;
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub const APP_NAME: &str = "GPX-Z";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const DATA_DIR_NAME: &str = "GPX-Z-data";
+
+#[derive(Clone, Serialize)]
+struct AppInfo {
+    version: String,
+    data_dir: String,
+    /// Set when the data folder can't be written to. The map then works without a cache.
+    data_dir_error: Option<String>,
+}
+
+/// The folder beside the app that holds all user data, so the app stays portable.
+/// From source it is the project root; on macOS it is beside the `.app`.
+pub fn data_dir() -> PathBuf {
+    if cfg!(debug_assertions) {
+        return Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(DATA_DIR_NAME);
+    }
+    // An AppImage runs from a read-only mount; APPIMAGE is the real file.
+    if let Some(appimage) = std::env::var_os("APPIMAGE") {
+        if let Some(dir) = Path::new(&appimage).parent() {
+            return dir.join(DATA_DIR_NAME);
+        }
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    let base = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .and_then(Path::parent)
+        .or_else(|| exe.parent())
+        .unwrap_or(Path::new("."));
+    base.join(DATA_DIR_NAME)
+}
+
+/// Creates the folder and proves it can be written to.
+fn ensure_writable(dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let probe = dir.join(".write-test");
+    fs::write(&probe, b"ok").map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(probe);
+    Ok(())
+}
+
+#[tauri::command]
+fn app_info(info: tauri::State<AppInfo>) -> AppInfo {
+    info.inner().clone()
+}
+
+/// Reads and parses one GPX file. Never changes the file.
+#[tauri::command]
+async fn load_gpx(path: String) -> Result<gpx::GpxFile, String> {
+    tauri::async_runtime::spawn_blocking(move || read_gpx(Path::new(&path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Public so `examples/gpx_json.rs` (used by assets/make_screenshots.mjs) reads files exactly as the app does.
+pub fn read_gpx(path: &Path) -> Result<gpx::GpxFile, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Couldn't read the file: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Untitled".into());
+    gpx::parse(&text, &name)
+}
+
+fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
+/// Files the OS asked the app to open (command line, Open With, double-click).
+/// Held until the UI is ready, then sent to it with the `open-paths` event.
+#[derive(Default)]
+struct OpenRequests(Mutex<OpenState>);
+
+#[derive(Default)]
+struct OpenState {
+    ui_ready: bool,
+    pending: Vec<String>,
+}
+
+/// Called once by the UI at start-up. Returns files waiting to be opened.
+#[tauri::command]
+fn take_open_requests(state: tauri::State<OpenRequests>) -> Vec<String> {
+    let mut s = state.0.lock().unwrap();
+    s.ui_ready = true;
+    std::mem::take(&mut s.pending)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn request_open(app: &tauri::AppHandle, paths: Vec<String>) {
+    if paths.is_empty() {
+        return;
+    }
+    let state = app.state::<OpenRequests>();
+    let mut s = state.0.lock().unwrap();
+    if s.ui_ready {
+        let _ = app.emit("open-paths", paths);
+    } else {
+        s.pending.extend(paths);
+    }
+}
+
+/// File arguments from the command line, skipping flags.
+fn path_args() -> Vec<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect()
+}
+
+pub fn run() {
+    let dir = data_dir();
+    let dir_error = ensure_writable(&dir).err();
+    let writable = dir_error.is_none();
+    let info = AppInfo {
+        version: VERSION.into(),
+        data_dir: dir.display().to_string(),
+        data_dir_error: dir_error,
+    };
+    let cache = Arc::new(tiles::TileCache::new(
+        writable.then(|| dir.join("tiles")),
+        VERSION,
+    ));
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(info)
+        .manage(OpenRequests(Mutex::new(OpenState {
+            ui_ready: false,
+            pending: path_args(),
+        })))
+        .register_asynchronous_uri_scheme_protocol("tiles", move |_ctx, request, responder| {
+            let cache = cache.clone();
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(cache.respond(&path)));
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            load_gpx,
+            take_open_requests
+        ])
+        .setup(move |app| {
+            let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title(APP_NAME)
+                .inner_size(1280.0, 820.0)
+                .min_inner_size(820.0, 520.0);
+            // Keep the webview's own files in the data folder too (Windows and Linux;
+            // macOS ignores this setting).
+            if writable {
+                window = window.data_directory(dir.join("webview"));
+            }
+            window.build()?;
+            Ok(())
+        })
+        .build(context())
+        .expect("error while starting GPX-Z")
+        .run(|app, event| {
+            // macOS sends Open With and double-clicked files as an event, not arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                let paths: Vec<String> = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.display().to_string())
+                    .collect();
+                request_open(app, paths);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
+}
+
+/// Checks a finished build has everything it needs, without showing a window
+/// or going online. Prints `GPX-Z vX.Y.Z` last and returns the exit code.
+pub fn self_test() -> i32 {
+    let mut out = std::io::stdout();
+    let mut problems = Vec::new();
+
+    let ctx = context();
+    // Dev builds load the UI from the dev server, so only real builds embed it.
+    if !cfg!(dev) {
+        if ctx.assets().get(&"index.html".into()).is_none() {
+            problems.push("bundled web file missing: index.html".into());
+        }
+        for ext in [".js", ".css"] {
+            if !ctx.assets().iter().any(|(k, _)| k.ends_with(ext)) {
+                problems.push(format!("bundled {ext} file missing"));
+            }
+        }
+    }
+    if ctx.default_window_icon().is_none() {
+        problems.push("window icon missing".into());
+    }
+
+    let sample = r#"<gpx version="1.1"><trk><trkseg>
+        <trkpt lat="0" lon="0"><ele>10</ele></trkpt>
+        <trkpt lat="0.001" lon="0"><ele>20</ele></trkpt></trkseg></trk></gpx>"#;
+    match gpx::parse(sample, "sample") {
+        Ok(f) if f.stats.points == 2 => {}
+        Ok(_) => problems.push("GPX parser returned the wrong point count".into()),
+        Err(e) => problems.push(format!("GPX parser failed: {e}")),
+    }
+
+    // Use a temporary folder, never the folder beside the build.
+    let tmp = std::env::temp_dir().join(format!("gpx-z-self-test-{}", std::process::id()));
+    if let Err(e) = ensure_writable(&tmp) {
+        problems.push(format!("can't write a temporary data folder: {e}"));
+    }
+    let _ = fs::remove_dir_all(&tmp);
+
+    for p in &problems {
+        let _ = writeln!(out, "FAIL: {p}");
+    }
+    let _ = writeln!(out, "{APP_NAME} v{VERSION}");
+    if problems.is_empty() {
+        0
+    } else {
+        1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn self_test_passes_from_source() {
+        assert_eq!(self_test(), 0);
+    }
+
+    #[test]
+    fn read_gpx_uses_file_name_when_no_name_inside() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("Morning ride.gpx");
+        fs::write(&p, r#"<gpx><wpt lat="1" lon="2"/></gpx>"#).unwrap();
+        let before = fs::read(&p).unwrap();
+        assert_eq!(read_gpx(&p).unwrap().name, "Morning ride");
+        assert_eq!(fs::read(&p).unwrap(), before, "file must not change");
+    }
+
+    #[test]
+    fn read_gpx_reports_missing_file() {
+        let err = read_gpx(Path::new("/no/such/file.gpx")).unwrap_err();
+        assert!(err.starts_with("Couldn't read the file"));
+    }
+}

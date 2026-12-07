@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- GPX-Z main window: sidebar with loaded files and stats, map, elevation profile. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GPX-Z</title>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <header class="brand">
+          <h1>GPX-Z</h1>
+          <span class="version" id="version"></span>
+        </header>
+
+        <div class="toolbar">
+          <button id="open-btn" class="btn primary" type="button">
+            Open…<kbd id="open-kbd"></kbd>
+          </button>
+        </div>
+
+        <div id="progress" class="progress" hidden>
+          <div class="progress-text" id="progress-text"></div>
+          <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+          <button id="cancel-btn" class="btn small" type="button">Cancel</button>
+        </div>
+
+        <div id="notices" class="notices"></div>
+
+        <section class="files">
+          <h2 class="section-title">Files</h2>
+          <p id="files-empty" class="muted small">No files open.</p>
+          <ul id="file-list" class="file-list"></ul>
+        </section>
+
+        <section id="stats" class="stats" hidden>
+          <h2 class="section-title" id="stats-title"></h2>
+          <dl id="stats-list"></dl>
+        </section>
+      </aside>
+
+      <main class="main">
+        <div class="map-wrap">
+          <div id="map"></div>
+          <div id="empty-state" class="empty-state">
+            <p class="empty-title">Drop GPX files here</p>
+            <p class="muted">or select <strong>Open…</strong> (<span id="empty-kbd"></span>)</p>
+          </div>
+          <div id="drop-overlay" class="drop-overlay" hidden>
+            <p>Drop to open</p>
+          </div>
+        </div>
+        <section id="profile" class="profile" hidden>
+          <div class="profile-head">
+            <span class="section-title">Elevation</span>
+            <span id="profile-readout" class="profile-readout"></span>
+          </div>
+          <div class="profile-body">
+            <canvas id="profile-canvas"></canvas>
+            <p id="profile-empty" class="muted small profile-empty" hidden>
+              This file has no elevation data.
+            </p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

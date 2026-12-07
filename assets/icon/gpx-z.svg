@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- GPX-Z app icon master: GPS points fading in toward a map pin, over an elevation profile.
+       Used for 48 px and up. Rebuild every icon file with: python assets/make_assets.py -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#1f2a30"/>
+  <path d="M64 790 L 200 700 L 300 740 L 430 620 L 540 690 L 660 600 L 800 680 L 960 640 V 760 A 200 200 0 0 1 760 960 H 264 A 200 200 0 0 1 64 760 Z" fill="#27333a"/>
+  <rect x="72" y="72" width="880" height="880" rx="192" fill="none" stroke="#3a474e" stroke-width="16"/>
+  <g fill="#e7e3da">
+    <circle cx="272" cy="736" r="34" opacity="0.20"/>
+    <circle cx="347" cy="677" r="34" opacity="0.36"/>
+    <circle cx="406" cy="601" r="34" opacity="0.52"/>
+    <circle cx="469" cy="530" r="34" opacity="0.68"/>
+    <circle cx="557" cy="500" r="34" opacity="0.84"/>
+    <circle cx="632" cy="556" r="34"/>
+  </g>
+  <path d="M742 618 C 672 528 632 478 632 398 A 110 110 0 1 1 852 398 C 852 478 812 528 742 618 Z" fill="#ef6c3e"/>
+  <circle cx="742" cy="396" r="44" fill="#1f2a30"/>
+</svg>

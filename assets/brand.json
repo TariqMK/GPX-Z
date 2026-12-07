@@ -1,0 +1,19 @@
+{
+  "name": "GPX-Z",
+  "tagline": "All your GPX tracks. One view.",
+  "subtitle": "December 2026",
+  "icon": "icon/gpx-z.svg",
+  "icon_small": "icon/gpx-z-small.svg",
+  "fonts": {
+    "ui": [".AppleSystemUIFont", "SF Pro Display", "Segoe UI", "Ubuntu", "Helvetica Neue", "Arial"],
+    "mono": ["Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono"]
+  },
+  "accent": "#d64f24",
+  "semantic": {"error": "#b42318"},
+  "themes": {
+    "light": {"bg": "#f4f1ea", "surface": "#fbfaf6", "border": "#e2dccf",
+              "text": "#1f2a30", "text_secondary": "#5d686e", "text_muted": "#5d686e"},
+    "dark":  {"bg": "#14191c", "surface": "#1a2024", "border": "#2b3338",
+              "text": "#e7e3da", "text_secondary": "#97a1a5", "text_muted": "#97a1a5"}
+  }
+}
