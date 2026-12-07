@@ -54,7 +54,7 @@ function densify(pts, n, rand) {
 
 const ROUTE_DEFS = [
   {
-    name: "Mürren trail run", color: "#e4572e", speed: 2.35, stopS: 190, perKm: 210,
+    name: "Mürren trail run", color: "#e2572b", speed: 2.35, stopS: 190, perKm: 210,
     start: new Date(2026, 8, 19, 7, 42),
     pts: [[372, 300], [366, 350], [384, 400], [372, 450], [388, 500], [380, 560]],
     ele: (t) => 1638 + 255 * Math.sin(Math.PI * t * 0.8) + 14 * Math.sin(t * 21),
@@ -101,24 +101,30 @@ function buildRoute(def, seed) {
   }
   const distance = dist[dist.length - 1];
   const moving = distance / def.speed;
-  const date = def.start.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const date = def.start.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const time = def.start.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const short = def.start.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  let top = 0;
+  ele.forEach((e, i) => { if (e > ele[top]) top = i; });
   const wpts = (def.waypoints || []).map((t) => pts[Math.round(t * (pts.length - 1))]);
   return {
     ...def, pts, dist, ele, wpts, distance,
-    stats: [
-      ["Date", `${date}, ${time}`],
+    date: `${date}, ${time}`,
+    // The four key figures the inspector shows first, then the rest of "All details".
+    key: [
       ["Distance", fmtDistance(distance)],
-      ["Duration", fmtDuration(moving + def.stopS)],
       ["Moving time", fmtDuration(moving)],
-      ["Average speed", `${((distance / moving) * 3.6).toFixed(1)} km/h`],
-      ["Elevation gain", fmtEle(gain)],
-      ["Elevation loss", fmtEle(loss)],
+      ["Climb", fmtEle(gain)],
+      ["Avg speed", `${((distance / moving) * 3.6).toFixed(1)} km/h`],
+    ],
+    more: [
+      ["Duration", fmtDuration(moving + def.stopS)],
+      ["Descent", fmtEle(loss)],
       ["Lowest point", fmtEle(Math.min(...ele))],
       ["Highest point", fmtEle(Math.max(...ele))],
-      ["Points", Math.round((distance / 1000) * def.perKm).toLocaleString("en-GB")],
     ],
-    sub: fmtDistance(distance) + (wpts.length ? ` · ${wpts.length} waypoints` : ""),
+    gain, loss, top,
+    sub: `${fmtDistance(distance)} · ${short}`,
   };
 }
 
@@ -235,7 +241,7 @@ function niceStep(range, maxTicks, steps) {
   return steps.find((st) => range / st <= maxTicks) || steps[steps.length - 1];
 }
 
-function makeChart(body, readout) {
+function makeChart(body, readout, summary) {
   const svgEl = s("svg", { "aria-hidden": "true" }, body);
   let route = null, geo = null, idx = 0;
 
@@ -269,11 +275,19 @@ function makeChart(body, readout) {
       points: `${X(0)},${h - pad.b} ${line} ${X(total)},${h - pad.b}`, fill: r.color, opacity: 0.16,
     }, svgEl);
     s("polyline", { points: line, class: "chart-line", stroke: r.color }, svgEl);
+    // Start ring and end dot, as in the app.
+    s("circle", { cx: X(0), cy: Y(r.ele[0]), r: 4, class: "chart-start", stroke: r.color }, svgEl);
+    s("circle", { cx: X(total), cy: Y(r.ele[r.ele.length - 1]), r: 4, class: "chart-end", fill: r.color }, svgEl);
     const cursor = s("g", { class: "cursor" }, svgEl);
     s("line", { x1: 0, x2: 0, y1: pad.t, y2: h - pad.b }, cursor);
     const dotG = s("g", { class: "cursor-dot" }, svgEl);
-    s("circle", { r: 4.5, fill: r.color }, dotG);
+    s("circle", { r: 5, fill: r.color }, dotG);
     geo = { X, Y, cursor, dotG };
+    if (summary) {
+      summary.innerHTML = "<strong></strong><span></span>";
+      summary.firstChild.textContent = `${fmtEle(r.gain)} up, ${fmtEle(r.loss)} down`;
+      summary.lastChild.textContent = ` · highest ${fmtEle(r.ele[r.top])} at ${fmtDistance(r.dist[r.top])}`;
+    }
     place(idx, true);
   }
 
@@ -286,10 +300,18 @@ function makeChart(body, readout) {
     geo.cursor.style.transform = `translate(${x}px, 0px)`;
     geo.dotG.style.transform = `translate(${x}px, ${y}px)`;
     if (instant) { void box.offsetWidth; box.classList.remove("no-anim"); }
-    if (readout) readout.textContent = `${fmtDistance(route.dist[i])} · ${fmtEle(route.ele[i])}`;
+    if (readout) readout.textContent = `${fmtDistance(route.dist[i])} · ${fmtEle(route.ele[i])} · ${grade(route, i)}% grade`;
   }
 
   return { render, place, rerender: () => route && render(route) };
+}
+
+/** Slope in percent over about 100 m around a point, as the app works it out. */
+function grade(r, i) {
+  const near = (d) => r.dist.reduce((b, x, j) => (Math.abs(x - d) < Math.abs(r.dist[b] - d) ? j : b), 0);
+  const a = near(r.dist[i] - 50), b = near(r.dist[i] + 50);
+  const run = r.dist[b] - r.dist[a];
+  return run < 20 ? 0 : Math.round(((r.ele[b] - r.ele[a]) / run) * 100);
 }
 
 // ---------- App pieces ----------
@@ -298,12 +320,15 @@ const ICON_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const ICON_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+// The app's route glyph: a start ring, a Z-shaped track and an end dot, drawn in the file's colour.
+const GLYPH = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5h9l-9 10h9"/><circle cx="4" cy="5" r="2" fill="var(--panel)"/><circle cx="16" cy="15" r="2" fill="currentColor"/></svg>';
+
 function fileList(ul, routes) {
   return routes.map((r) => {
     const li = document.createElement("li");
     li.className = "file-row";
-    li.innerHTML = `<span class="swatch"></span><span class="file-name"><span class="title"></span><span class="sub"></span></span><span class="ico eye">${ICON_EYE}</span><span class="ico">${ICON_CLOSE}</span>`;
-    li.querySelector(".swatch").style.background = r.color;
+    li.innerHTML = `<span class="glyph">${GLYPH}</span><span class="file-name"><span class="title"></span><span class="sub"></span></span><span class="ico eye">${ICON_EYE}</span><span class="ico">${ICON_CLOSE}</span>`;
+    li.querySelector(".glyph").style.color = r.color;
     li.querySelector(".title").textContent = r.name;
     li.querySelector(".sub").textContent = r.sub;
     ul.appendChild(li);
@@ -311,19 +336,32 @@ function fileList(ul, routes) {
   });
 }
 
-function statsList(dl) {
-  const dds = ROUTES[0].stats.map(([k]) => {
-    const dt = document.createElement("dt");
-    dt.textContent = k;
-    const dd = document.createElement("dd");
-    dl.append(dt, dd);
-    return dd;
-  });
-  return (r) => r.stats.forEach(([, v], i) => (dds[i].textContent = v));
+/** Fills a .facts block: name, date, the four key figures and, if present, the other details. */
+function facts(root) {
+  root.innerHTML = '<div class="facts-head"><div class="facts-name"></div><div class="facts-date"></div></div><dl class="key-figures"></dl><dl class="all-details"></dl>';
+  const fill = (dl, pairs) => {
+    dl.replaceChildren();
+    for (const [k, v] of pairs) {
+      const div = document.createElement("div");
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = k;
+      dd.textContent = v;
+      div.append(dt, dd);
+      dl.append(div);
+    }
+  };
+  return (r) => {
+    root.querySelector(".facts-name").textContent = r.name;
+    root.querySelector(".facts-date").textContent = r.date;
+    fill(root.querySelector(".key-figures"), r.key);
+    fill(root.querySelector(".all-details"), r.more);
+  };
 }
 
 const isMac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || "");
 const SHORTCUT = isMac ? "⌘O" : "Ctrl+O";
+const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a1 1 0 0 0 1 1h14l3-8H7l-3 8"/></svg>';
 
 // ---------- Hero: the app window ----------
 
@@ -332,25 +370,28 @@ function heroApp(root) {
     <div class="win-bar"><span class="dots"><i></i><i></i><i></i></span>GPX-Z</div>
     <div class="app">
       <aside class="sidebar">
-        <div class="brand"><strong>GPX-Z</strong><span class="version" data-version></span></div>
-        <div class="open-btn">Open…<kbd>${SHORTCUT}</kbd></div>
+        <div class="sidebar-head">
+          <div class="brand"><strong>GPX-Z</strong><span class="version" data-version></span></div>
+          <div class="open-btn">${ICON_FOLDER}Open<kbd>${SHORTCUT}</kbd></div>
+        </div>
         <div class="files"><div class="section-title">Files</div><ul class="file-list"></ul></div>
-        <div class="stats"><div class="stats-title"></div><dl></dl></div>
       </aside>
       <div class="main">
         <div class="map-wrap"></div>
-        <div class="profile">
-          <div class="profile-head"><span class="section-title">Elevation</span><span class="readout"></span></div>
-          <div class="profile-body"></div>
+        <div class="inspector">
+          <div class="facts"></div>
+          <div class="profile">
+            <div class="profile-head"><span class="summary"></span><span class="readout"></span></div>
+            <div class="profile-body"></div>
+          </div>
         </div>
       </div>
     </div>`;
   const routes = ROUTES.slice(0, 3);
   const rows = fileList(root.querySelector(".file-list"), routes);
-  const setStats = statsList(root.querySelector(".stats dl"));
-  const title = root.querySelector(".stats-title");
+  const setFacts = facts(root.querySelector(".facts"));
   const map = drawMap(root.querySelector(".map-wrap"), routes);
-  const chart = makeChart(root.querySelector(".profile-body"), root.querySelector(".readout"));
+  const chart = makeChart(root.querySelector(".profile-body"), root.querySelector(".readout"), root.querySelector(".summary"));
 
   const STEPS = 16; // Pointer steps along the chart; 1 s each.
   const order = [2, 1, 0];
@@ -359,8 +400,7 @@ function heroApp(root) {
   function select(i) {
     const r = routes[order[i]];
     rows.forEach((row, j) => row.classList.toggle("selected", j === order[i]));
-    title.textContent = r.name;
-    setStats(r);
+    setFacts(r);
     map.select(order[i]);
     chart.render(r);
   }
@@ -419,17 +459,13 @@ function demoMap(root) {
 }
 
 function demoStats(root, sw) {
-  root.innerHTML = '<div class="stats"><div class="stats-title"><span class="swatch"></span><span class="name"></span></div><dl></dl></div>';
-  const setStats = statsList(root.querySelector("dl"));
-  const swatch = root.querySelector(".swatch");
-  const name = root.querySelector(".name");
+  root.innerHTML = '<div class="facts"></div>';
+  const setFacts = facts(root.querySelector(".facts"));
   const order = [2, 1, 0];
   let n = 0, t = 0;
   function show() {
     const r = ROUTES[order[n]];
-    setStats(r);
-    name.textContent = r.name;
-    swatch.style.background = r.color;
+    setFacts(r);
     sw.style.setProperty("--c", r.color);
   }
   show();
@@ -447,9 +483,9 @@ function demoStats(root, sw) {
 }
 
 function demoProfile(root) {
-  root.innerHTML = '<div class="profile-head"><span class="section-title">Elevation · Mürren trail run</span><span class="readout"></span></div><div class="profile-body"></div>';
+  root.innerHTML = '<div class="profile-head"><span class="summary"></span><span class="readout"></span></div><div class="profile-body"></div>';
   const r = ROUTES[0];
-  const chart = makeChart(root.querySelector(".profile-body"), root.querySelector(".readout"));
+  const chart = makeChart(root.querySelector(".profile-body"), root.querySelector(".readout"), root.querySelector(".summary"));
   const STEPS = 20;
   let step = 8;
   const place = (instant) => chart.place(Math.round((step / (STEPS - 1)) * (r.pts.length - 1)), instant);

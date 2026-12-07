@@ -335,7 +335,10 @@ try {
     await shot("overview"); // All routes; the last one opened is selected.
 
     await selectFile("Interlaken to Lauterbrunnen");
+    await page.locator("#details-btn").click(); // Show every figure, not just the four key ones.
+    await page.waitForTimeout(300);
     await shot("stats");
+    await page.locator("#details-btn").click();
 
     await selectFile("Lauterbrunnen–Wengen loop");
     const box = await page.locator("#profile-canvas").boundingBox();

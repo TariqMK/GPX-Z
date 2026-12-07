@@ -8,7 +8,7 @@ Website: [tariqmk.github.io/GPX-Z](https://tariqmk.github.io/GPX-Z/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
-  <img src="assets/screenshots/overview-light.png" alt="GPX-Z with three routes open on an OpenStreetMap map of the Bernese Oberland: the file list and the selected route's numbers in the sidebar, its elevation chart under the map" width="840">
+  <img src="assets/screenshots/overview-light.png" alt="GPX-Z with three routes open on an OpenStreetMap map of the Bernese Oberland: the file list in the sidebar, and under the map the selected route's distance, moving time, climb and average speed beside its elevation chart" width="840">
 </picture>
 
 ## What it does
@@ -21,18 +21,18 @@ Open several rides, runs or walks together and compare them on one map. Each fil
 ### The numbers for each trip
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/stats-dark.png">
-  <img src="assets/screenshots/stats-light.png" alt="A bike ride from Interlaken to Lauterbrunnen selected: the sidebar lists its date, distance, duration, moving time, average speed, elevation gain and loss, and its two waypoints show on the map" width="840">
+  <img src="assets/screenshots/stats-light.png" alt="A bike ride from Interlaken to Lauterbrunnen selected, with All details open under the map: its date, distance, duration, moving time, average speed, climb, descent, lowest and highest points. Its two waypoints show on the map" width="840">
 </picture>
 
-Select a file to see its date, distance, duration, moving time, average speed, elevation gain and loss, lowest and highest points.
+Select a file to see its distance, moving time, climb and average speed under the map. Select **All details** for its date, duration, descent, lowest and highest points, and the number of points and waypoints.
 
 ### Elevation profile
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/profile-dark.png">
-  <img src="assets/screenshots/profile-light.png" alt="The pointer on the elevation chart of a walk from Lauterbrunnen to Wengen: the chart shows 1.74 km and 1243 m, and a marker shows the same point on the map" width="840">
+  <img src="assets/screenshots/profile-light.png" alt="The pointer on the elevation chart of a walk from Lauterbrunnen to Wengen: the chart shows 1.67 km, 1230 m and a 15% grade, and a marker shows the same point on the map" width="840">
 </picture>
 
-See the climbs and descents of the selected file as a chart under the map. Move the pointer along the chart to see the distance and height at that point, and where it is on the map.
+See the climbs and descents of the selected file as a chart under the map, with the total up and down and its highest point. Move the pointer along the chart to see the distance, height and slope at that point, and where it is on the map. With the keyboard, select the chart and use the arrow keys.
 
 ### Your files stay as they are
 GPX-Z only reads your files. It never changes, moves or deletes them.
@@ -47,9 +47,6 @@ GPX-Z only reads your files. It never changes, moves or deletes them.
 - The app makes no other connections.
 
 ## Download
-
-> [!IMPORTANT]
-> There is no release yet. The steps below apply once the first release is published.
 
 GPX-Z runs on Windows 10 or later, macOS 11 or later on Apple Silicon, and Linux (x64). It needs no installation.
 
@@ -91,20 +88,20 @@ On macOS, the system's web view can also keep a small cache. To remove it, delet
 ## How to use
 
 ### Open files
-1. Select **Open…**, or drag GPX files onto the map.
+1. Select **Open**, or drag GPX files onto the map. On macOS you can also use **File › Open…** (⌘O); on Windows and Linux, press Ctrl+O.
 2. Select one or more `.gpx` files.
 
 The map zooms to show the files. A progress bar shows while several files open. Select **Cancel** to stop.
 
 ### See the details of a file
 1. In **Files**, select the file name.
-2. Read the numbers in the sidebar.
-3. Move the pointer along the **Elevation** chart to see the distance and height at each point.
+2. Read the numbers under the map. Select **All details** to see every figure, and **Key figures** to go back.
+3. Move the pointer along the elevation chart to see the distance, height and slope at each point.
 
 ### Manage the files on the map
-- To change a file's colour, select the colour square next to its name.
-- To hide or show a file, select the eye button.
-- To close a file, select the close button. The file on your computer is not changed.
+- To change a file's colour, select the route icon next to its name.
+- To hide or show a file, point to it and select the eye button.
+- To close a file, point to it and select the close button. The file on your computer is not changed.
 
 ## For developers
 
