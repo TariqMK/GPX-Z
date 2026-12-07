@@ -1,6 +1,7 @@
 // GPX-Z main UI: opens GPX files (dialog, drag and drop, menu or the OS), draws
 // them on the OpenStreetMap map, and shows the file list and an inspector with
-// the selected file's figures and elevation profile.
+// the selected file's figures and elevation profile. A planned route (see
+// planner.ts) is shown as an unsaved file in the list until it is exported.
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -8,8 +9,10 @@ import "./styles.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { ElevationProfile, type ProfileHover, type ProfilePoint } from "./profile";
+import { Planner, type Activity, type Kind, type PlanPoint } from "./planner";
 
 interface Stats {
   distance_m: number;
@@ -45,6 +48,8 @@ interface Loaded {
   color: string;
   visible: boolean;
   layer: L.FeatureGroup;
+  /** The route being planned. It has no file until it is exported. */
+  draft?: boolean;
 }
 
 // Orange first: it is the route colour of the GPX-Z icon.
@@ -52,6 +57,7 @@ const COLORS = ["#e2572b", "#2563eb", "#16a34a", "#c026d3", "#0891b2", "#ca8a04"
 const isMac = navigator.userAgent.includes("Mac");
 const isWindows = navigator.userAgent.includes("Windows");
 const shortcut = isMac ? "⌘O" : "Ctrl+O";
+const planShortcut = isMac ? "⌘N" : "Ctrl+N";
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -153,6 +159,16 @@ function lines(d: GpxFile): { pts: [number, number][]; route: boolean }[] {
 }
 
 function buildLayer(f: Loaded) {
+  // A click on a file's line selects it, except while planning: then it adds a point there.
+  f.layer.off("click").on("click", (e: L.LeafletMouseEvent) => {
+    if (planningActive()) return;
+    L.DomEvent.stopPropagation(e);
+    select(f.id, false);
+  });
+  if (f.draft) {
+    planner.draw();
+    return;
+  }
   f.layer.clearLayers();
   const sel = f.id === selectedId;
   const weight = sel ? 5 : 3.5;
@@ -191,7 +207,6 @@ function buildLayer(f: Loaded) {
     }).addTo(f.layer);
     if (w.name) m.bindTooltip(w.name, { direction: "top", offset: [0, -4] });
   }
-  f.layer.off("click").on("click", () => select(f.id, false));
 }
 
 function fitTo(layers: L.FeatureGroup[]) {
@@ -275,7 +290,7 @@ function renderList() {
     name.textContent = f.data.name;
     const meta = document.createElement("span");
     meta.className = "file-meta";
-    meta.textContent = rowMeta(f.data);
+    meta.textContent = rowMeta(f.data, f.draft);
     text.append(name, meta);
     text.addEventListener("click", () => select(f.id, true));
 
@@ -283,7 +298,10 @@ function renderList() {
     eye.classList.add("eye-btn");
     eye.addEventListener("click", () => toggleVisible(f));
 
-    const close = iconButton(ICONS.close, "Close file (the file is not changed)");
+    const close = iconButton(
+      ICONS.close,
+      f.draft ? "Discard the planned route" : "Close file (the file is not changed)",
+    );
     close.addEventListener("click", () => removeFile(f));
 
     li.append(colourBtn, text, eye, close);
@@ -291,8 +309,8 @@ function renderList() {
   }
 }
 
-function rowMeta(d: GpxFile) {
-  const parts: string[] = [];
+function rowMeta(d: GpxFile, draft = false) {
+  const parts: string[] = draft ? ["Not saved"] : [];
   if (d.stats.points > 1) parts.push(fmtDistance(d.stats.distance_m));
   if (d.stats.start_time_ms !== null) parts.push(fmtDate(d.stats.start_time_ms, false));
   else if (d.waypoints.length) parts.push(`${d.waypoints.length} waypoint${d.waypoints.length === 1 ? "" : "s"}`);
@@ -338,18 +356,29 @@ function showDetails() {
 
   const s = f.data.stats;
   $("facts-name").textContent = f.data.name;
-  $("facts-date").textContent = s.start_time_ms === null ? "No date in file" : fmtDate(s.start_time_ms, true);
+  $("facts-date").textContent = f.draft
+    ? "Planned route, not saved"
+    : s.start_time_ms === null
+      ? "No date in file"
+      : fmtDate(s.start_time_ms, true);
 
   const avg = s.moving_s && s.moving_s > 0 ? `${((s.distance_m / s.moving_s) * 3.6).toFixed(1)} km/h` : "—";
   const time = s.moving_s ?? s.duration_s;
   definitions(
     $("key-figures"),
-    [
-      ["Distance", fmtDistance(s.distance_m)],
-      [s.moving_s === null ? "Duration" : "Moving time", time === null ? "—" : fmtDuration(time)],
-      ["Climb", fmtEle(s.gain_m)],
-      ["Avg speed", avg],
-    ],
+    f.draft
+      ? [
+          ["Distance", fmtDistance(s.distance_m)],
+          ["Points", planner.pointCount.toLocaleString()],
+          ["Climb", fmtEle(s.gain_m)],
+          ["Descent", fmtEle(s.loss_m)],
+        ]
+      : [
+          ["Distance", fmtDistance(s.distance_m)],
+          [s.moving_s === null ? "Duration" : "Moving time", time === null ? "—" : fmtDuration(time)],
+          ["Climb", fmtEle(s.gain_m)],
+          ["Avg speed", avg],
+        ],
     true,
   );
   definitions(
@@ -373,6 +402,9 @@ function showDetails() {
   const pts = f.data.profile;
   const hasProfile = pts.length > 1;
   $("profile-empty").hidden = hasProfile;
+  $("profile-empty").textContent = f.draft
+    ? "No heights yet. Sections that follow paths get heights."
+    : "This file has no elevation data";
   const summary = $("profile-summary");
   summary.replaceChildren();
   let label = "Elevation profile: no elevation data";
@@ -419,7 +451,8 @@ function select(id: number | null, fit: boolean) {
   }
   renderList();
   showDetails();
-  if (f && fit) fitTo([f.layer]);
+  updatePlannerBar();
+  if (f && fit && !f.draft) fitTo([f.layer]);
 }
 
 function toggleVisible(f: Loaded, render = true) {
@@ -430,6 +463,14 @@ function toggleVisible(f: Loaded, render = true) {
 }
 
 function removeFile(f: Loaded) {
+  if (f.draft) {
+    void discardDraft();
+    return;
+  }
+  dropFile(f);
+}
+
+function dropFile(f: Loaded) {
   f.layer.remove();
   files.splice(files.indexOf(f), 1);
   if (selectedId === f.id) {
@@ -440,6 +481,199 @@ function removeFile(f: Loaded) {
     renderList();
   }
 }
+
+// ---------- Route planner ----------
+
+const emptyData = (name: string): GpxFile => ({
+  name,
+  tracks: [],
+  routes: [],
+  waypoints: [],
+  stats: {
+    distance_m: 0,
+    duration_s: null,
+    moving_s: null,
+    gain_m: null,
+    loss_m: null,
+    min_ele_m: null,
+    max_ele_m: null,
+    start_time_ms: null,
+    points: 0,
+  },
+  profile: [],
+});
+
+const draftFile = () => files.find((f) => f.draft) ?? null;
+const planningActive = () => draftFile()?.id === selectedId && selectedId !== null;
+const planName = () => planner.name.trim() || "New route";
+
+const planner = new Planner({
+  map,
+  layer: () => draftFile()!.layer,
+  color: () => draftFile()?.color ?? COLORS[0],
+  casing: () => token("--casing"),
+  active: planningActive,
+  changed: (line) => void refreshDraft(line),
+  failed: (message, reason) => pathNotice(message, reason),
+  saved: (path, data) => draftSaved(path, data as GpxFile),
+});
+
+let previewSeq = 0;
+/** Works out the planned route's figures and profile, then shows them. */
+async function refreshDraft(line: PlanPoint[]) {
+  const seq = ++previewSeq;
+  let data = emptyData(planName());
+  if (line.length) {
+    try {
+      data = await invoke<GpxFile>("preview_plan", { name: planName(), points: line });
+    } catch (e) {
+      notice("Couldn't work out the route's figures", { error: true, items: [String(e)] });
+    }
+  }
+  const f = draftFile();
+  if (seq !== previewSeq || !f) return;
+  f.data = data;
+  renderList();
+  if (f.id === selectedId) showDetails();
+  updatePlannerBar();
+}
+
+function startPlanning() {
+  const existing = draftFile();
+  if (existing) {
+    select(existing.id, false);
+    return;
+  }
+  planner.reset();
+  const f: Loaded = {
+    id: nextId,
+    path: "",
+    data: emptyData(planName()),
+    color: COLORS[(nextId - 1) % COLORS.length],
+    visible: true,
+    layer: L.featureGroup().addTo(map),
+    draft: true,
+  };
+  nextId++;
+  files.push(f);
+  ($("plan-name") as HTMLInputElement).value = planner.name;
+  select(f.id, false);
+}
+
+/** Asks before throwing away a planned route that has points. */
+async function confirmDiscard() {
+  if (!planner.dirty || planner.pointCount === 0) return true;
+  return ask("The planned route hasn't been exported. Discard it?", {
+    title: "Discard planned route",
+    kind: "warning",
+    okLabel: "Discard",
+    cancelLabel: "Keep",
+  });
+}
+
+async function discardDraft() {
+  const f = draftFile();
+  if (!f || !(await confirmDiscard())) return;
+  planner.reset();
+  dropFile(f);
+  updatePlannerBar();
+}
+
+/** The exported route becomes an ordinary open file. */
+function draftSaved(path: string, data: GpxFile) {
+  const f = draftFile();
+  if (!f) return;
+  // The export may have replaced a file that is open: show the new version once.
+  for (const other of files.filter((o) => o.path === path && o !== f)) {
+    other.layer.remove();
+    files.splice(files.indexOf(other), 1);
+  }
+  f.draft = false;
+  f.path = path;
+  f.data = data;
+  planner.reset();
+  buildLayer(f);
+  select(f.id, false);
+  notice(`Exported ${baseName(path)}`);
+}
+
+let lastPathNotice: HTMLElement | null = null;
+/** One notice for path problems, replaced by the newest one, so failures don't pile up. */
+function pathNotice(message: string, reason: string) {
+  lastPathNotice?.remove();
+  lastPathNotice = notice(message, {
+    error: true,
+    items: [reason, "That section is drawn as a straight line. Click it to try again."],
+  });
+}
+
+function updatePlannerBar() {
+  const active = planningActive();
+  $("planner-bar").hidden = !active;
+  map.getContainer().classList.toggle("planning", active);
+  if (!active) return;
+  $("mode-follow").setAttribute("aria-pressed", String(planner.mode === "follow"));
+  $("mode-straight").setAttribute("aria-pressed", String(planner.mode === "straight"));
+  ($("plan-activity") as HTMLSelectElement).value = planner.activity;
+  ($("plan-kind") as HTMLSelectElement).value = planner.kind;
+  ($("plan-undo") as HTMLButtonElement).disabled = !planner.canUndo;
+  ($("plan-redo") as HTMLButtonElement).disabled = !planner.canRedo;
+  ($("plan-clear") as HTMLButtonElement).disabled = planner.pointCount === 0;
+  const mod = isMac ? "⌘" : "Ctrl+";
+  $("plan-undo").title = `Undo (${mod}Z)`;
+  $("plan-redo").title = isMac ? "Redo (⇧⌘Z)" : "Redo (Ctrl+Y)";
+
+  const finding = planner.finding;
+  const exportBtn = $("plan-export") as HTMLButtonElement;
+  exportBtn.disabled = planner.pointCount < 2 || finding > 0;
+  exportBtn.title =
+    planner.pointCount < 2
+      ? "Add at least two points first"
+      : finding > 0
+        ? "Wait until all paths are found"
+        : "Save the route as a .gpx file";
+
+  const n = planner.pointCount;
+  $("planner-status").textContent =
+    finding > 0
+      ? `Finding paths with BRouter… ${finding} left`
+      : n === 0
+        ? "Click the map to add the start point."
+        : n === 1
+          ? "Click the map to add the next point."
+          : "Drag a point to move it. Right-click a point to delete it. Click a section to change it.";
+}
+
+$("plan-btn").addEventListener("click", startPlanning);
+$("plan-kbd").textContent = planShortcut;
+$("plan-btn").title = `Plan a new route (${planShortcut})`;
+$("plan-name").addEventListener("input", (e) => {
+  planner.name = (e.target as HTMLInputElement).value;
+  planner.dirty = true;
+  void refreshDraft(planner.line());
+});
+for (const mode of ["follow", "straight"] as const) {
+  $(`mode-${mode}`).addEventListener("click", () => {
+    planner.mode = mode;
+    updatePlannerBar();
+  });
+}
+$("plan-activity").addEventListener("change", (e) => {
+  planner.setActivity((e.target as HTMLSelectElement).value as Activity);
+});
+$("plan-kind").addEventListener("change", (e) => {
+  planner.kind = (e.target as HTMLSelectElement).value as Kind;
+});
+$("plan-undo").addEventListener("click", () => planner.undo());
+$("plan-redo").addEventListener("click", () => planner.redo());
+$("plan-clear").addEventListener("click", () => planner.clear());
+$("plan-export").addEventListener("click", async () => {
+  try {
+    await planner.export();
+  } catch (e) {
+    notice("Couldn't export the route", { error: true, items: [String(e)] });
+  }
+});
 
 // ---------- Notices ----------
 
@@ -566,12 +800,41 @@ $("empty-kbd").textContent = shortcut;
 
 // On macOS the menu bar owns ⌘O and sends "menu-open"; elsewhere the window handles Ctrl+O.
 window.addEventListener("keydown", (e) => {
-  if (!isMac && e.ctrlKey && e.key.toLowerCase() === "o") {
+  const key = e.key.toLowerCase();
+  if (!isMac && e.ctrlKey && key === "o") {
     e.preventDefault();
     void showOpenDialog();
   }
+  if (!isMac && e.ctrlKey && key === "n") {
+    e.preventDefault();
+    startPlanning();
+  }
+  // Planner keys, except while typing in a field.
+  const typing = (e.target as HTMLElement).closest("input, select, textarea");
+  if (!planningActive() || typing) return;
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (mod && key === "z") {
+    e.preventDefault();
+    if (e.shiftKey) planner.redo();
+    else planner.undo();
+  } else if (!isMac && e.ctrlKey && key === "y") {
+    e.preventDefault();
+    planner.redo();
+  } else if (!mod && (e.key === "Backspace" || e.key === "Delete")) {
+    e.preventDefault();
+    planner.removeLastPoint();
+  }
 });
 void listen("menu-open", () => void showOpenDialog());
+void listen("menu-plan", startPlanning);
+
+// Closing the window asks first when a planned route hasn't been exported.
+const appWindow = getCurrentWindow();
+void appWindow.onCloseRequested(async (e) => {
+  if (!draftFile() || !planner.dirty || planner.pointCount === 0) return;
+  e.preventDefault();
+  if (await confirmDiscard()) await appWindow.destroy();
+});
 
 // Links must never navigate the app window away.
 document.addEventListener("click", (e) => {

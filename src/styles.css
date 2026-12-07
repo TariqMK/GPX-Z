@@ -647,3 +647,182 @@ kbd {
     transition: none !important;
   }
 }
+
+/* Route planner */
+
+.files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+}
+.files .files-head .label {
+  padding: 0;
+}
+.plan-btn {
+  align-self: center;
+}
+
+#map.planning {
+  cursor: crosshair;
+}
+#map.planning .leaflet-marker-draggable {
+  cursor: grab;
+}
+
+.planner-bar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 64px;
+  z-index: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.planner-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), var(--highlight);
+  pointer-events: auto;
+}
+.planner-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-name {
+  width: 150px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  user-select: text;
+}
+.plan-select {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.planner-bar .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.planner-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
+}
+.btn.primary {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+.btn.primary:hover {
+  background: color-mix(in srgb, var(--text) 85%, var(--bg));
+}
+.planner-status {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--text-2);
+  font-size: 12px;
+  box-shadow: var(--shadow);
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--chip);
+  border: 1px solid var(--line);
+}
+.segmented button {
+  height: 20px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow), 0 0 0 1px var(--line-strong);
+}
+
+.plan-point span {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--casing);
+  border: 2.5px solid var(--c);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.plan-point.start span {
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border-width: 3px;
+}
+.plan-point.end span {
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  background: var(--c);
+  border: 2px solid var(--casing);
+}
+
+.plan-popup .leaflet-popup-content-wrapper {
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.plan-popup .leaflet-popup-tip {
+  background: var(--surface);
+}
+.plan-popup .leaflet-popup-content {
+  margin: 10px;
+  font-size: 12px;
+}
+.section-popup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 240px;
+}
+.section-popup p {
+  margin: 0;
+}
+.section-popup-title {
+  color: var(--text-2);
+}
+.section-popup-error {
+  color: var(--danger);
+  user-select: text;
+}

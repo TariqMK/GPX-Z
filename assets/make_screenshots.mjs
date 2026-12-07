@@ -2,9 +2,11 @@
 // Runs the real web UI in a headless browser at 2x. Its calls to the Rust side are answered with the real
 // Rust parser's output (src-tauri/examples/gpx_json.rs) for made-up sample routes written to a temporary folder.
 // Map tiles come from the app's development cache (GPX-Z-data/tiles); missing ones are downloaded once from
-// OpenStreetMap. Nothing else goes online. Works the same on Windows, macOS and Linux.
+// OpenStreetMap. The planned route in the "plan" view gets its paths from BRouter (brouter.de), as in the app,
+// for made-up points only. Nothing else goes online. Works the same on Windows, macOS and Linux.
 //
 // Run from the repository root:  npm run screenshots
+// To show a version that isn't tagged yet (before a release):  SHOWN_VERSION=1.2.0 npm run screenshots
 // Needs Node.js, Rust and the npm packages. The first run downloads Playwright's Chromium into node_modules.
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -42,6 +44,7 @@ function run(cmd, args, options = {}) {
 
 /** The newest vX.Y.Z release tag, so screenshots don't show the development version. */
 function versionLabel() {
+  if (process.env.SHOWN_VERSION) return process.env.SHOWN_VERSION;
   try {
     const tags = execFileSync("git", ["tag", "--list", "v*", "--sort=-v:refname"], { cwd: ROOT, encoding: "utf8" });
     const latest = tags.split(/\r?\n/).find((t) => /^v\d+\.\d+\.\d+$/.test(t));
@@ -156,6 +159,55 @@ const SAMPLES = [
   },
 ];
 
+// ---------- Planned route: paths from BRouter and figures from the app's parser ----------
+
+/** Clicks for the planned route, as fractions of the map: [x, y, mode of the section that ends there]. */
+const PLAN_NAME = "Wengen hike";
+const PLAN_CLICKS = [
+  [0.3, 0.78, "follow"],
+  [0.44, 0.52, "follow"],
+  [0.58, 0.3, "follow"],
+  [0.72, 0.36, "straight"],
+];
+
+/** The same request the app's Rust side makes, with only the section's two end points. */
+async function routeSection({ from, to }) {
+  const url =
+    `https://brouter.de/brouter?lonlats=${from[1].toFixed(6)},${from[0].toFixed(6)}|${to[1].toFixed(6)},${to[0].toFixed(6)}` +
+    "&profile=hiking-mountain&alternativeidx=0&format=geojson";
+  const res = await fetch(url, { headers: { "User-Agent": `GPX-Z/${versionLabel()} (desktop GPX viewer; screenshots)` } });
+  if (!res.ok) throw `BRouter: HTTP ${res.status} ${await res.text()}`;
+  const coords = (await res.json()).features[0].geometry.coordinates;
+  return coords.map(([lon, lat, ele]) => [lat, lon, ele ?? null]);
+}
+
+/** Works out a planned route's figures with the app's parser, as the app's preview does. */
+let planCount = 0;
+function previewPlan({ name, points }) {
+  const rows = points.map(([lat, lon, ele]) =>
+    ele === null
+      ? `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"/>`
+      : `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"><ele>${ele.toFixed(1)}</ele></trkpt>`,
+  );
+  const file = path.join(tmp, `plan-${planCount++}.gpx`);
+  writeFileSync(
+    file,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPX-Z" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+      `<metadata><name>${name}</name></metadata>\n<trk><name>${name}</name><trkseg>\n${rows.join("\n")}\n</trkseg></trk>\n</gpx>\n`,
+  );
+  return parseWithApp([file])[file];
+}
+
+/** Runs the app's own GPX parser on files and returns its results keyed by path. */
+function parseWithApp(files) {
+  const json = run(
+    "cargo",
+    ["run", "--quiet", "--manifest-path", path.join("src-tauri", "Cargo.toml"), "--example", "gpx_json", "--", ...files],
+    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" },
+  ).stdout;
+  return JSON.parse(json);
+}
+
 // ---------- Map tiles: cache first, then OpenStreetMap (two downloads at a time) ----------
 
 let active = 0;
@@ -211,6 +263,9 @@ function standIn(data) {
         case "load_gpx":
           if (args.path in D.files) return D.files[args.path];
           throw "Couldn't read the file";
+        case "preview_plan":
+        case "route_section":
+          return window.__rustSide(cmd, args);
         case "plugin:event|listen": return args.handler;
         case "plugin:event|unlisten": return null;
         default: throw new Error("make_screenshots has no stand-in for " + cmd);
@@ -243,12 +298,7 @@ try {
     writeFileSync(file, trackGpx(s));
     return file;
   });
-  const json = run(
-    "cargo",
-    ["run", "--quiet", "--manifest-path", path.join("src-tauri", "Cargo.toml"), "--example", "gpx_json", "--", ...real],
-    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8" },
-  ).stdout;
-  const parsed = JSON.parse(json);
+  const parsed = parseWithApp(real);
   const files = {};
   const shown = SAMPLES.map((s, i) => {
     const p = `${SHOWN_FOLDER}/${s.file}`;
@@ -303,6 +353,9 @@ try {
         await route.fulfill({ status: 503 });
       }
     });
+    await context.exposeFunction("__rustSide", (cmd, args) =>
+      cmd === "route_section" ? routeSection(args) : previewPlan(args),
+    );
     await context.addInitScript({ content: standIn({ version, dataDir: SHOWN_DATA_DIR, paths: shown, files }) });
 
     const page = await context.newPage();
@@ -345,6 +398,27 @@ try {
     await page.mouse.move(box.x + box.width * 0.42, box.y + box.height * 0.5);
     await page.waitForTimeout(300);
     await shot("profile");
+
+    // Plan a route over the loop's area, with the opened files hidden.
+    await page.mouse.move(0, 0);
+    for (const row of await page.locator(".file-row").all()) {
+      await row.hover();
+      await row.locator(".eye-btn").click();
+    }
+    await page.locator("#plan-btn").click();
+    await page.locator("#plan-name").fill(PLAN_NAME);
+    const map = await page.locator("#map").boundingBox();
+    for (const [x, y, mode] of PLAN_CLICKS) {
+      await page.locator(`#mode-${mode}`).click();
+      await page.mouse.click(map.x + map.width * x, map.y + map.height * y);
+      await page.waitForFunction(() => !document.querySelector("#planner-status").textContent.includes("Finding"), null, {
+        timeout: 60000,
+      });
+    }
+    await page.mouse.move(map.x + map.width * 0.9, map.y + map.height * 0.9);
+    await page.waitForFunction(() => !document.querySelector(".file-meta").textContent.endsWith("Not saved"));
+    await settle();
+    await shot("plan");
 
     await context.close();
   }

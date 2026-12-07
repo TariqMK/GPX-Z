@@ -2,7 +2,7 @@
 //! the stats and elevation profile the UI shows. Tolerant of missing fields.
 
 use chrono::{DateTime, NaiveDateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Mean Earth radius in metres (IUGG), used for haversine distances.
 const EARTH_RADIUS_M: f64 = 6_371_008.8;
@@ -269,6 +269,73 @@ fn compute(lines: &[Vec<Point>]) -> (Stats, Vec<[f64; 4]>) {
     (stats, profile)
 }
 
+/// What a saved file holds. A track is read by every app and device; a route
+/// lets a device work out its own path between the points.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Track,
+    Route,
+}
+
+/// One point of a planned route: `(lat, lon, elevation)`.
+pub type PlanPoint = (f64, f64, Option<f64>);
+
+/// Checks a planned route before it is written.
+pub fn check_plan(points: &[PlanPoint]) -> Result<(), String> {
+    if points.is_empty() {
+        return Err("The route has no points.".into());
+    }
+    let bad = points
+        .iter()
+        .any(|&(lat, lon, _)| !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon));
+    if bad {
+        return Err("The route has a point with invalid coordinates.".into());
+    }
+    Ok(())
+}
+
+/// Writes a planned route as GPX 1.1 text.
+pub fn write(name: &str, points: &[PlanPoint], kind: Kind) -> String {
+    let name = escape(name.trim());
+    let mut out = String::with_capacity(points.len() * 80 + 400);
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    out.push_str(
+        "<gpx version=\"1.1\" creator=\"GPX-Z\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n",
+    );
+    if !name.is_empty() {
+        out.push_str(&format!("  <metadata><name>{name}</name></metadata>\n"));
+    }
+    let (open, close, tag, indent) = match kind {
+        Kind::Track => ("  <trk>\n", "    </trkseg>\n  </trk>\n", "trkpt", "      "),
+        Kind::Route => ("  <rte>\n", "  </rte>\n", "rtept", "    "),
+    };
+    out.push_str(open);
+    if !name.is_empty() {
+        out.push_str(&format!("    <name>{name}</name>\n"));
+    }
+    if kind == Kind::Track {
+        out.push_str("    <trkseg>\n");
+    }
+    for &(lat, lon, ele) in points {
+        out.push_str(&format!("{indent}<{tag} lat=\"{lat:.6}\" lon=\"{lon:.6}\""));
+        match ele.filter(|e| e.is_finite()) {
+            Some(e) => out.push_str(&format!("><ele>{e:.1}</ele></{tag}>\n")),
+            None => out.push_str("/>\n"),
+        }
+    }
+    out.push_str(close);
+    out.push_str("</gpx>\n");
+    out
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +449,58 @@ mod tests {
         assert!(parse("not xml", "x").unwrap_err().contains("Not valid XML"));
         assert!(parse("<kml/>", "x").unwrap_err().contains("Not a GPX"));
         assert!(parse(&gpx(""), "x").unwrap_err().contains("no tracks"));
+    }
+
+    #[test]
+    fn written_track_reads_back_with_same_points_and_heights() {
+        let pts = vec![
+            (46.5, 7.9, Some(800.0)),
+            (46.51, 7.91, None),
+            (46.52, 7.92, Some(900.0)),
+        ];
+        let text = write("Tour", &pts, Kind::Track);
+        let f = parse(&text, "fallback").unwrap();
+        assert_eq!(f.name, "Tour");
+        assert_eq!(f.tracks.len(), 1);
+        assert_eq!(
+            f.tracks[0].segments[0],
+            vec![[46.5, 7.9], [46.51, 7.91], [46.52, 7.92]]
+        );
+        assert_eq!(f.stats.points, 3);
+        // Only the two points with a height are in the profile.
+        assert_eq!(f.profile.len(), 2);
+        assert_eq!(f.stats.gain_m, Some(100.0));
+        assert!(!text.contains("<ele></ele>"));
+    }
+
+    #[test]
+    fn written_route_uses_route_points() {
+        let pts = vec![(1.0, 2.0, None), (1.001, 2.0, None)];
+        let f = parse(&write("R", &pts, Kind::Route), "x").unwrap();
+        assert!(f.tracks.is_empty());
+        assert_eq!(f.routes[0].points.len(), 2);
+        assert!(f.stats.distance_m > 100.0);
+    }
+
+    #[test]
+    fn written_name_is_escaped() {
+        let text = write("Fish & Chips <\"loop\">", &[(0.0, 0.0, None)], Kind::Track);
+        assert!(text.contains("Fish &amp; Chips &lt;&quot;loop&quot;&gt;"));
+        assert_eq!(parse(&text, "x").unwrap().name, "Fish & Chips <\"loop\">");
+    }
+
+    #[test]
+    fn empty_name_writes_no_name_element() {
+        let text = write("  ", &[(0.0, 0.0, None)], Kind::Track);
+        assert!(!text.contains("<name>"));
+        assert_eq!(parse(&text, "File name").unwrap().name, "File name");
+    }
+
+    #[test]
+    fn check_plan_rejects_empty_and_bad_points() {
+        assert!(check_plan(&[]).is_err());
+        assert!(check_plan(&[(91.0, 0.0, None)]).is_err());
+        assert!(check_plan(&[(f64::NAN, 0.0, None)]).is_err());
+        assert!(check_plan(&[(45.0, 7.0, Some(1.0))]).is_ok());
     }
 }

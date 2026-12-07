@@ -2,6 +2,7 @@
 //! the `tiles://` map protocol and the `--self-test` used by release builds.
 
 mod gpx;
+mod routing;
 mod tiles;
 
 use std::fs;
@@ -82,6 +83,80 @@ pub fn read_gpx(path: &Path) -> Result<gpx::GpxFile, String> {
     gpx::parse(&text, &name)
 }
 
+/// Works out the figures of a route being planned, exactly as they will read once saved.
+#[tauri::command]
+fn preview_plan(name: String, points: Vec<gpx::PlanPoint>) -> Result<gpx::GpxFile, String> {
+    gpx::check_plan(&points)?;
+    gpx::parse(&gpx::write(&name, &points, gpx::Kind::Track), &name)
+}
+
+/// Saves a planned route to the file the user chose in the Save dialog.
+#[tauri::command]
+async fn save_gpx(
+    path: String,
+    name: String,
+    points: Vec<gpx::PlanPoint>,
+    kind: gpx::Kind,
+    replace: bool,
+) -> Result<gpx::GpxFile, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        // The Save dialog asks before replacing a file. When the UI had to add ".gpx"
+        // to the chosen name, nobody was asked about that file, so never replace it.
+        if !replace && path.exists() {
+            return Err(format!(
+                "A file named \"{}\" already exists. Export again and choose another name.",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+        save_plan(path, &name, &points, kind)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes the file through a temporary file beside it, so a failed save never
+/// leaves a half-written file. Returns the saved file as the app reads it.
+pub fn save_plan(
+    path: &Path,
+    name: &str,
+    points: &[gpx::PlanPoint],
+    kind: gpx::Kind,
+) -> Result<gpx::GpxFile, String> {
+    gpx::check_plan(points)?;
+    let text = gpx::write(name, points, kind);
+    let file_name = path.file_name().ok_or("The file name is missing.")?;
+    let tmp = path.with_file_name(format!(
+        ".{}.gpxz-{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id()
+    ));
+    let result = fs::write(&tmp, text.as_bytes()).and_then(|_| fs::rename(&tmp, path));
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Couldn't save the file: {e}"));
+    }
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Untitled".into());
+    gpx::parse(&text, &stem)
+}
+
+/// Finds a path along roads and trails between two points (`[lat, lon]`) with BRouter.
+#[tauri::command]
+async fn route_section(
+    router: tauri::State<'_, Arc<routing::Router>>,
+    from: [f64; 2],
+    to: [f64; 2],
+    activity: String,
+) -> Result<Vec<gpx::PlanPoint>, String> {
+    let router = router.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || router.route(from, to, &activity))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 fn context() -> tauri::Context {
     tauri::generate_context!()
 }
@@ -144,6 +219,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(info)
+        .manage(Arc::new(routing::Router::new(VERSION)))
         .manage(OpenRequests(Mutex::new(OpenState {
             ui_ready: false,
             pending: path_args(),
@@ -156,6 +232,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             load_gpx,
+            preview_plan,
+            save_gpx,
+            route_section,
             take_open_requests
         ])
         .setup(move |app| {
@@ -240,14 +319,16 @@ fn fit_to_screen(window: &tauri::WebviewWindow) {
     let _ = window.center();
 }
 
-/// The standard macOS menu bar, with File › Open… (⌘O) sending `menu-open` to the UI.
-/// Windows and Linux keep no menu bar; the window handles Ctrl+O there.
+/// The standard macOS menu bar, with File › Open… (⌘O) sending `menu-open` and
+/// File › Plan Route (⌘N) sending `menu-plan` to the UI.
+/// Windows and Linux keep no menu bar; the window handles Ctrl+O and Ctrl+N there.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
 
     let h = app.handle();
     let open = MenuItem::with_id(h, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
+    let plan = MenuItem::with_id(h, "plan", "Plan Route", true, Some("CmdOrCtrl+N"))?;
     let app_menu = Submenu::with_items(
         h,
         APP_NAME,
@@ -268,7 +349,7 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         h,
         "File",
         true,
-        &[&open, &P::separator(h)?, &P::close_window(h, None)?],
+        &[&plan, &open, &P::separator(h)?, &P::close_window(h, None)?],
     )?;
     let edit = Submenu::with_items(
         h,
@@ -295,10 +376,14 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         h,
         &[&app_menu, &file, &edit, &view, &window],
     )?)?;
-    app.on_menu_event(|app, event| {
-        if event.id() == "open" {
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "open" => {
             let _ = app.emit("menu-open", ());
         }
+        "plan" => {
+            let _ = app.emit("menu-plan", ());
+        }
+        _ => {}
     });
     Ok(())
 }
@@ -386,6 +471,31 @@ mod tests {
         let ((w, h), (min_w, min_h)) = fitted_sizes(640.0, 450.0);
         assert!(w + FRAME.0 <= 640.0 && h + FRAME.1 <= 450.0);
         assert!(min_w <= w && min_h <= h);
+    }
+
+    #[test]
+    fn save_plan_writes_file_and_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("Ridge walk.gpx");
+        let pts = [(46.5, 7.9, Some(800.0)), (46.51, 7.91, Some(850.0))];
+        let saved = save_plan(&p, "Ridge walk", &pts, gpx::Kind::Track).unwrap();
+        assert_eq!(saved.stats.points, 2);
+        assert_eq!(read_gpx(&p).unwrap().stats.points, 2);
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("Ridge walk.gpx")]);
+    }
+
+    #[test]
+    fn save_plan_failure_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("missing folder").join("x.gpx");
+        let err = save_plan(&p, "x", &[(1.0, 1.0, None)], gpx::Kind::Route).unwrap_err();
+        assert!(err.starts_with("Couldn't save the file"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        assert!(save_plan(&dir.path().join("e.gpx"), "e", &[], gpx::Kind::Track).is_err());
     }
 
     #[test]

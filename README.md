@@ -1,6 +1,6 @@
 ![GPX-Z. All your GPX tracks. One view.](assets/banner.png)
 
-See your GPX tracks on a map, with distance, time and climbing for each one. No accounts or tracking. Maps you have already viewed work offline.
+See your GPX tracks on a map, with distance, time and climbing for each one. Plan new routes on the map and export them as `.gpx` files. No accounts or tracking. Maps you have already viewed work offline.
 
 Website: [tariqmk.github.io/GPX-Z](https://tariqmk.github.io/GPX-Z/)
 
@@ -34,8 +34,19 @@ Select a file to see its distance, moving time, climb and average speed under th
 
 See the climbs and descents of the selected file as a chart under the map, with the total up and down and its highest point. Move the pointer along the chart to see the distance, height and slope at that point, and where it is on the map. With the keyboard, select the chart and use the arrow keys.
 
+### Plan a route
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/plan-dark.png">
+  <img src="assets/screenshots/plan-light.png" alt="A planned hike from the Staubbach Falls to Wengen. Its sections follow the paths up the valley side, and the last one is a straight line. Under the map, the route's distance, climb and descent show beside its elevation chart" width="840">
+</picture>
+
+Click the map to draw a new route, for example a hike. Each section between two points is a straight line, or follows paths and roads. Distance, climb and the elevation profile update as you draw. Export the route as a `.gpx` file for your GPS watch, phone or bike computer.
+
+> [!NOTE]
+> **Follow paths** finds paths with BRouter (brouter.de), so it needs an internet connection. Straight lines work offline. See [Privacy](#privacy).
+
 ### Your files stay as they are
-GPX-Z only reads your files. It never changes, moves or deletes them.
+GPX-Z only reads the files you open. It never changes, moves or deletes them. **Export .gpx** writes only the file you choose in the Save dialog.
 
 ## Privacy
 
@@ -44,6 +55,8 @@ GPX-Z only reads your files. It never changes, moves or deletes them.
 - The app keeps its data in the `GPX-Z-data` folder next to the app.
 - To show the map, the app downloads map images from OpenStreetMap (tile.openstreetmap.org). It sends only which part of the map to show, and the app name and version. Like any website, OpenStreetMap also sees your internet address.
 - The app keeps downloaded map images in `GPX-Z-data`. Areas you have already viewed work with no internet connection.
+- When you plan a route, a section set to **Follow paths** asks BRouter (brouter.de) for a path. The app sends only the two end points of that section, the activity (hiking, walking or cycling), and the app name and version. Like any website, BRouter also sees your internet address. Your files and the rest of the route are not sent.
+- Straight-line sections make no connection. A route planned with straight lines only stays on your computer.
 - The app makes no other connections.
 
 ## Download
@@ -103,6 +116,29 @@ The map zooms to show the files. A progress bar shows while several files open. 
 - To hide or show a file, point to it and select the eye button.
 - To close a file, point to it and select the close button. The file on your computer is not changed.
 
+### Plan a route
+1. Select **Plan route** above the file list. On macOS you can also use **File › Plan Route** (⌘N); on Windows and Linux, press Ctrl+N.
+2. Select **Follow paths** or **Straight line** for the next sections. For **Follow paths**, select the activity: **Hiking**, **Walking** or **Cycling**.
+3. Click the map to add the start point, then click to add each next point.
+4. Change the route as needed:
+   - To move a point, drag it.
+   - To delete a point, right-click it. Backspace deletes the last point.
+   - To change one section, click it. Then select **Follow paths**, **Straight line** or **Add point here**.
+   - To undo or redo, use the arrow buttons, or ⌘Z and ⇧⌘Z (Ctrl+Z and Ctrl+Y on Windows and Linux).
+5. Type a name for the route in the name box.
+6. Select **Save as track** or **Save as route**:
+   - **Track** keeps the exact line. Every app and device reads it. Use this if you are not sure.
+   - **Route** lets your device work out its own path between the points.
+7. Select **Export .gpx**, then choose where to save the file.
+
+The exported file then shows in **Files** like any other file.
+
+> [!NOTE]
+> Sections that follow paths get heights from BRouter. Straight-line sections have no heights, so a route drawn only with straight lines has no elevation profile.
+
+> [!WARNING]
+> A planned route is not saved until you export it. To discard it, select the close button in its row. GPX-Z asks first if the route has points.
+
 ## For developers
 
 Building the app yourself or changing it? Everything you need is below.
@@ -140,7 +176,7 @@ To check a finished build, start it with `--self-test`. It prints `GPX-Z vX.Y.Z`
 <details>
 <summary><strong>Update the screenshots and brand images</strong></summary>
 
-Screenshots come from the real web UI in a headless browser, with made-up routes read by the app's own parser. Map images come from the app's cache in `GPX-Z-data/tiles`; missing ones are downloaded once from OpenStreetMap.
+Screenshots come from the real web UI in a headless browser, with made-up routes read by the app's own parser. Map images come from the app's cache in `GPX-Z-data/tiles`; missing ones are downloaded once from OpenStreetMap. The planned route in the `plan` screenshots gets its paths from BRouter, as in the app. Set `SHOWN_VERSION` (for example `SHOWN_VERSION=1.2.0 npm run screenshots`) to show a version that isn't tagged yet.
 
     npm run screenshots
 
