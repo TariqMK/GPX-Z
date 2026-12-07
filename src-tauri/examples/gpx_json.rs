@@ -10,7 +10,10 @@ fn main() {
     for arg in std::env::args().skip(1) {
         match gpx_z_lib::read_gpx(Path::new(&arg)) {
             Ok(file) => {
-                out.insert(arg, serde_json::to_value(file).expect("GPX data is serialisable"));
+                out.insert(
+                    arg,
+                    serde_json::to_value(file).expect("GPX data is serialisable"),
+                );
             }
             Err(e) => {
                 eprintln!("{arg}: {e}");

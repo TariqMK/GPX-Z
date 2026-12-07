@@ -169,6 +169,8 @@ pub fn run() {
                 window = window.data_directory(dir.join("webview"));
             }
             window.build()?;
+            #[cfg(target_os = "macos")]
+            install_macos_menu(app)?;
             Ok(())
         })
         .build(context())
@@ -187,6 +189,69 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+/// The standard macOS menu bar, with File › Open… (⌘O) sending `menu-open` to the UI.
+/// Windows and Linux keep no menu bar; the window handles Ctrl+O there.
+#[cfg(target_os = "macos")]
+fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
+
+    let h = app.handle();
+    let open = MenuItem::with_id(h, "open", "Open…", true, Some("CmdOrCtrl+O"))?;
+    let app_menu = Submenu::with_items(
+        h,
+        APP_NAME,
+        true,
+        &[
+            &P::about(h, None, None)?,
+            &P::separator(h)?,
+            &P::services(h, None)?,
+            &P::separator(h)?,
+            &P::hide(h, None)?,
+            &P::hide_others(h, None)?,
+            &P::show_all(h, None)?,
+            &P::separator(h)?,
+            &P::quit(h, None)?,
+        ],
+    )?;
+    let file = Submenu::with_items(
+        h,
+        "File",
+        true,
+        &[&open, &P::separator(h)?, &P::close_window(h, None)?],
+    )?;
+    let edit = Submenu::with_items(
+        h,
+        "Edit",
+        true,
+        &[
+            &P::undo(h, None)?,
+            &P::redo(h, None)?,
+            &P::separator(h)?,
+            &P::cut(h, None)?,
+            &P::copy(h, None)?,
+            &P::paste(h, None)?,
+            &P::select_all(h, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(h, "View", true, &[&P::fullscreen(h, None)?])?;
+    let window = Submenu::with_items(
+        h,
+        "Window",
+        true,
+        &[&P::minimize(h, None)?, &P::maximize(h, None)?],
+    )?;
+    app.set_menu(Menu::with_items(
+        h,
+        &[&app_menu, &file, &edit, &view, &window],
+    )?)?;
+    app.on_menu_event(|app, event| {
+        if event.id() == "open" {
+            let _ = app.emit("menu-open", ());
+        }
+    });
+    Ok(())
 }
 
 /// Checks a finished build has everything it needs, without showing a window

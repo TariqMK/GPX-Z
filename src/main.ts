@@ -1,5 +1,6 @@
-// GPX-Z main UI: opens GPX files (dialog or drag and drop), draws them on the
-// OpenStreetMap map, and shows the file list, stats and elevation profile.
+// GPX-Z main UI: opens GPX files (dialog, drag and drop, menu or the OS), draws
+// them on the OpenStreetMap map, and shows the file list and an inspector with
+// the selected file's figures and elevation profile.
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -8,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ElevationProfile, type ProfilePoint } from "./profile";
+import { ElevationProfile, type ProfileHover, type ProfilePoint } from "./profile";
 
 interface Stats {
   distance_m: number;
@@ -46,23 +47,28 @@ interface Loaded {
   layer: L.FeatureGroup;
 }
 
-const COLORS = ["#e4572e", "#2563eb", "#16a34a", "#c026d3", "#d97706", "#0891b2", "#dc2626", "#4f46e5"];
+// Orange first: it is the route colour of the GPX-Z icon.
+const COLORS = ["#e2572b", "#2563eb", "#16a34a", "#c026d3", "#0891b2", "#ca8a04", "#dc2626", "#4f46e5"];
 const isMac = navigator.userAgent.includes("Mac");
 const isWindows = navigator.userAgent.includes("Windows");
 const shortcut = isMac ? "⌘O" : "Ctrl+O";
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // ---------- Map ----------
 
 // Tiles come through the app's own protocol, which caches them in the data folder.
 const tileBase = isWindows ? "http://tiles.localhost" : "tiles://localhost";
-const map = L.map("map", { preferCanvas: true, worldCopyJump: true }).setView([30, 0], 2);
+const map = L.map("map", { preferCanvas: true, worldCopyJump: true, zoomControl: false }).setView([30, 0], 2);
 map.attributionControl.setPrefix(false);
 L.tileLayer(`${tileBase}/{z}/{x}/{y}.png`, {
   maxZoom: 19,
   attribution: "© OpenStreetMap contributors",
 }).addTo(map);
+L.control.zoom({ position: "topright" }).addTo(map);
+L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 120 }).addTo(map);
 
 let hoverMarker: L.CircleMarker | null = null;
 
@@ -71,32 +77,38 @@ let hoverMarker: L.CircleMarker | null = null;
 const files: Loaded[] = [];
 let selectedId: number | null = null;
 let nextId = 1;
+let showAllDetails = false;
 
-const profile = new ElevationProfile($<HTMLCanvasElement>("profile-canvas"), (p) => {
+const selected = () => files.find((f) => f.id === selectedId) ?? null;
+
+const profile = new ElevationProfile($<HTMLCanvasElement>("profile-canvas"), onProfileHover);
+
+function onProfileHover(h: ProfileHover | null) {
   const readout = $("profile-readout");
-  if (!p) {
-    readout.textContent = "";
+  if (!h) {
+    readout.hidden = true;
     hoverMarker?.remove();
     hoverMarker = null;
     return;
   }
-  readout.textContent = `${fmtDistance(p[0])} · ${Math.round(p[1])} m`;
-  const sel = selected();
+  const [dist, ele, lat, lon] = h.point;
+  const grade = h.grade === null ? "" : ` · ${Math.round(h.grade)}% grade`;
+  readout.textContent = `${fmtDistance(dist)} · ${Math.round(ele)} m${grade}`;
+  readout.hidden = false;
+  const color = selected()?.color ?? COLORS[0];
   if (!hoverMarker) {
-    hoverMarker = L.circleMarker([p[2], p[3]], {
+    hoverMarker = L.circleMarker([lat, lon], {
       radius: 6,
-      color: "#fff",
+      color: token("--casing"),
       weight: 2,
-      fillColor: sel?.color ?? COLORS[0],
+      fillColor: color,
       fillOpacity: 1,
       interactive: false,
     }).addTo(map);
   } else {
-    hoverMarker.setLatLng([p[2], p[3]]);
+    hoverMarker.setLatLng([lat, lon]);
   }
-});
-
-const selected = () => files.find((f) => f.id === selectedId) ?? null;
+}
 
 // ---------- Formatting ----------
 
@@ -114,30 +126,65 @@ function fmtDuration(s: number) {
 
 const fmtEle = (m: number | null) => (m === null ? "—" : `${Math.round(m)} m`);
 
+function fmtDate(ms: number, long: boolean) {
+  const d = new Date(ms);
+  const date = d.toLocaleDateString(undefined, {
+    weekday: long ? "short" : undefined,
+    day: "numeric",
+    month: "short",
+    // The short form, used in file rows, leaves out the year when it is this year.
+    year: long || d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined,
+  });
+  if (!long) return date;
+  return `${date}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 function baseName(path: string) {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
 // ---------- Drawing ----------
 
+/** The main line of a file: track segments, or routes when it has no tracks. */
+function lines(d: GpxFile): { pts: [number, number][]; route: boolean }[] {
+  const t = d.tracks.flatMap((tr) => tr.segments).filter((s) => s.length > 1);
+  if (t.length) return t.map((pts) => ({ pts, route: false }));
+  return d.routes.filter((r) => r.points.length > 1).map((r) => ({ pts: r.points, route: true }));
+}
+
 function buildLayer(f: Loaded) {
   f.layer.clearLayers();
   const sel = f.id === selectedId;
-  const style = { color: f.color, weight: sel ? 5 : 3.5, opacity: sel ? 1 : 0.85 };
-  for (const t of f.data.tracks) {
-    for (const seg of t.segments) {
-      L.polyline(seg, style).addTo(f.layer);
-    }
+  const weight = sel ? 5 : 3.5;
+  const casing = token("--casing");
+  const all = lines(f.data);
+
+  for (const { pts, route } of all) {
+    // A casing under each line keeps it readable over any map colour.
+    L.polyline(pts, { color: casing, weight: weight + 3, opacity: sel ? 0.95 : 0.7, interactive: false }).addTo(f.layer);
+    L.polyline(pts, {
+      color: f.color,
+      weight,
+      opacity: sel ? 1 : 0.85,
+      dashArray: route ? "6 8" : undefined,
+    }).addTo(f.layer);
   }
-  for (const r of f.data.routes) {
-    if (r.points.length > 1) {
-      L.polyline(r.points, { ...style, dashArray: "6 8" }).addTo(f.layer);
-    }
+  // Start ring and end dot, the GPX-Z signature.
+  if (all.length) {
+    const start = all[0].pts[0];
+    const endLine = all[all.length - 1].pts;
+    const end = endLine[endLine.length - 1];
+    L.circleMarker(start, { radius: 5.5, color: f.color, weight: 3, fillColor: casing, fillOpacity: 1 })
+      .bindTooltip("Start", { direction: "top", offset: [0, -6] })
+      .addTo(f.layer);
+    L.circleMarker(end, { radius: 5.5, color: casing, weight: 2, fillColor: f.color, fillOpacity: 1 })
+      .bindTooltip("Finish", { direction: "top", offset: [0, -6] })
+      .addTo(f.layer);
   }
   for (const w of f.data.waypoints) {
     const m = L.circleMarker([w.lat, w.lon], {
-      radius: 5,
-      color: "#fff",
+      radius: 4.5,
+      color: casing,
       weight: 2,
       fillColor: f.color,
       fillOpacity: 1,
@@ -156,15 +203,34 @@ function fitTo(layers: L.FeatureGroup[]) {
   if (bounds.isValid()) map.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 });
 }
 
-// ---------- File list, stats, profile ----------
+// Casings and markers use the surface colour, so redraw on an appearance change.
+darkQuery.addEventListener("change", () => {
+  files.forEach(buildLayer);
+  hoverMarker?.setStyle({ color: token("--casing") });
+});
+
+// ---------- File list ----------
 
 const ICONS = {
-  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
-  close:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.4M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
+
+/** The route glyph from the app icon, in a file's colour: start ring, Z line, end dot. */
+function routeGlyph(color: string) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("class", "route-glyph");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML =
+    `<path d="M5 6 H15 L5 14 H15" stroke="${color}" stroke-width="2.4"/>` +
+    `<circle cx="5" cy="6" r="2.6" fill="none" stroke="${color}" stroke-width="1.6"/>` +
+    `<circle cx="15" cy="14" r="2.6" fill="${color}" stroke="none"/>`;
+  return svg;
+}
 
 function renderList() {
   const list = $("file-list");
@@ -178,45 +244,58 @@ function renderList() {
     li.classList.toggle("selected", f.id === selectedId);
     li.classList.toggle("hidden-layer", !f.visible);
 
-    const swatch = document.createElement("input");
-    swatch.type = "color";
-    swatch.className = "swatch";
-    swatch.value = f.color;
-    swatch.title = "Track colour";
-    swatch.addEventListener("input", () => {
-      f.color = swatch.value;
+    // The glyph is the colour control: a hidden colour input covers it.
+    const colourBtn = document.createElement("label");
+    colourBtn.className = "colour-btn";
+    colourBtn.title = "Track colour";
+    const input = document.createElement("input");
+    input.type = "color";
+    input.value = f.color;
+    input.setAttribute("aria-label", `Track colour for ${f.data.name}`);
+    const glyph = routeGlyph(f.color);
+    input.addEventListener("input", () => {
+      f.color = input.value;
+      glyph.replaceWith(routeGlyph(f.color));
       buildLayer(f);
-      if (f.id === selectedId) showDetails();
+      if (f.id === selectedId) {
+        profile.setColor(f.color);
+        hoverMarker?.setStyle({ fillColor: f.color });
+      }
     });
+    input.addEventListener("change", () => renderList());
+    colourBtn.append(glyph, input);
 
-    const name = document.createElement("button");
-    name.type = "button";
+    const text = document.createElement("button");
+    text.type = "button";
+    text.className = "file-text";
+    text.title = f.path;
+    text.setAttribute("aria-current", f.id === selectedId ? "true" : "false");
+    const name = document.createElement("span");
     name.className = "file-name";
-    name.title = f.path;
-    const title = document.createElement("span");
-    title.className = "title";
-    title.textContent = f.data.name;
-    const sub = document.createElement("span");
-    sub.className = "sub";
-    sub.textContent = summary(f.data);
-    name.append(title, sub);
-    name.addEventListener("click", () => select(f.id, true));
+    name.textContent = f.data.name;
+    const meta = document.createElement("span");
+    meta.className = "file-meta";
+    meta.textContent = rowMeta(f.data);
+    text.append(name, meta);
+    text.addEventListener("click", () => select(f.id, true));
 
     const eye = iconButton(f.visible ? ICONS.eye : ICONS.eyeOff, f.visible ? "Hide on map" : "Show on map");
+    eye.classList.add("eye-btn");
     eye.addEventListener("click", () => toggleVisible(f));
 
-    const close = iconButton(ICONS.close, "Close (the file is not changed)");
+    const close = iconButton(ICONS.close, "Close file (the file is not changed)");
     close.addEventListener("click", () => removeFile(f));
 
-    li.append(swatch, name, eye, close);
+    li.append(colourBtn, text, eye, close);
     list.append(li);
   }
 }
 
-function summary(d: GpxFile) {
+function rowMeta(d: GpxFile) {
   const parts: string[] = [];
-  if (d.stats.points > 0) parts.push(fmtDistance(d.stats.distance_m));
-  if (d.waypoints.length) parts.push(`${d.waypoints.length} waypoint${d.waypoints.length === 1 ? "" : "s"}`);
+  if (d.stats.points > 1) parts.push(fmtDistance(d.stats.distance_m));
+  if (d.stats.start_time_ms !== null) parts.push(fmtDate(d.stats.start_time_ms, false));
+  else if (d.waypoints.length) parts.push(`${d.waypoints.length} waypoint${d.waypoints.length === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
 
@@ -230,10 +309,26 @@ function iconButton(svg: string, label: string) {
   return b;
 }
 
+// ---------- Inspector ----------
+
+function definitions(target: HTMLElement, rows: [string, string][], wrap: boolean) {
+  target.replaceChildren(
+    ...rows.flatMap(([k, v]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      if (!wrap) return [dt, dd];
+      const div = document.createElement("div");
+      div.append(dt, dd);
+      return [div];
+    }),
+  );
+}
+
 function showDetails() {
   const f = selected();
-  $("stats").hidden = !f;
-  const panel = $("profile");
+  const panel = $("inspector");
   if (panel.hidden !== !f) {
     panel.hidden = !f;
     // The map gets shorter or taller; Leaflet must know before fitting bounds.
@@ -242,41 +337,75 @@ function showDetails() {
   if (!f) return;
 
   const s = f.data.stats;
-  $("stats-title").textContent = f.data.name;
-  const avg = s.moving_s && s.moving_s > 0 ? `${((s.distance_m / s.moving_s) * 3.6).toFixed(1)} km/h` : "—";
-  const rows: [string, string][] = [
-    ["Distance", fmtDistance(s.distance_m)],
-    ["Duration", s.duration_s === null ? "—" : fmtDuration(s.duration_s)],
-    ["Moving time", s.moving_s === null ? "—" : fmtDuration(s.moving_s)],
-    ["Average speed", avg],
-    ["Elevation gain", fmtEle(s.gain_m)],
-    ["Elevation loss", fmtEle(s.loss_m)],
-    ["Lowest point", fmtEle(s.min_ele_m)],
-    ["Highest point", fmtEle(s.max_ele_m)],
-    ["Points", s.points.toLocaleString()],
-  ];
-  if (s.start_time_ms !== null) {
-    const d = new Date(s.start_time_ms);
-    const date = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    rows.unshift(["Date", `${date}, ${time}`]);
-  }
-  const dl = $("stats-list");
-  dl.replaceChildren(
-    ...rows.flatMap(([k, v]) => {
-      const dt = document.createElement("dt");
-      dt.textContent = k;
-      const dd = document.createElement("dd");
-      dd.textContent = v;
-      return [dt, dd];
-    }),
-  );
+  $("facts-name").textContent = f.data.name;
+  $("facts-date").textContent = s.start_time_ms === null ? "No date in file" : fmtDate(s.start_time_ms, true);
 
-  const hasProfile = f.data.profile.length > 1;
+  const avg = s.moving_s && s.moving_s > 0 ? `${((s.distance_m / s.moving_s) * 3.6).toFixed(1)} km/h` : "—";
+  const time = s.moving_s ?? s.duration_s;
+  definitions(
+    $("key-figures"),
+    [
+      ["Distance", fmtDistance(s.distance_m)],
+      [s.moving_s === null ? "Duration" : "Moving time", time === null ? "—" : fmtDuration(time)],
+      ["Climb", fmtEle(s.gain_m)],
+      ["Avg speed", avg],
+    ],
+    true,
+  );
+  definitions(
+    $("all-details"),
+    [
+      ["Distance", fmtDistance(s.distance_m)],
+      ["Duration", s.duration_s === null ? "—" : fmtDuration(s.duration_s)],
+      ["Moving time", s.moving_s === null ? "—" : fmtDuration(s.moving_s)],
+      ["Avg speed", avg],
+      ["Climb", fmtEle(s.gain_m)],
+      ["Descent", fmtEle(s.loss_m)],
+      ["Lowest point", fmtEle(s.min_ele_m)],
+      ["Highest point", fmtEle(s.max_ele_m)],
+      ["Points", s.points.toLocaleString()],
+      ["Waypoints", f.data.waypoints.length.toLocaleString()],
+    ],
+    false,
+  );
+  applyDetailsToggle();
+
+  const pts = f.data.profile;
+  const hasProfile = pts.length > 1;
   $("profile-empty").hidden = hasProfile;
-  profile.setData(hasProfile ? f.data.profile : [], f.color);
+  const summary = $("profile-summary");
+  summary.replaceChildren();
+  let label = "Elevation profile: no elevation data";
+  if (hasProfile) {
+    let top = 0;
+    pts.forEach((p, i) => {
+      if (p[1] > pts[top][1]) top = i;
+    });
+    const strong = document.createElement("strong");
+    strong.textContent = `${fmtEle(s.gain_m)} up, ${fmtEle(s.loss_m)} down`;
+    const rest = document.createElement("span");
+    rest.textContent = ` · highest ${Math.round(pts[top][1])} m at ${fmtDistance(pts[top][0])}`;
+    summary.append(strong, rest);
+    label =
+      `Elevation profile. Starts at ${Math.round(pts[0][1])} m, highest ${Math.round(pts[top][1])} m ` +
+      `at ${fmtDistance(pts[top][0])}, ends at ${Math.round(pts[pts.length - 1][1])} m. ` +
+      `Use the arrow keys to move along it.`;
+  }
+  profile.setData(hasProfile ? pts : [], f.color, label);
   hoverMarker?.setStyle({ fillColor: f.color });
 }
+
+function applyDetailsToggle() {
+  $("key-figures").hidden = showAllDetails;
+  $("all-details").hidden = !showAllDetails;
+  $("details-btn").setAttribute("aria-expanded", String(showAllDetails));
+  $("details-label").textContent = showAllDetails ? "Key figures" : "All details";
+}
+
+$("details-btn").addEventListener("click", () => {
+  showAllDetails = !showAllDetails;
+  applyDetailsToggle();
+});
 
 function select(id: number | null, fit: boolean) {
   const prev = selected();
@@ -287,10 +416,10 @@ function select(id: number | null, fit: boolean) {
     if (!f.visible) toggleVisible(f, false);
     buildLayer(f);
     f.layer.bringToFront();
-    if (fit) fitTo([f.layer]);
   }
   renderList();
   showDetails();
+  if (f && fit) fitTo([f.layer]);
 }
 
 function toggleVisible(f: Loaded, render = true) {
@@ -374,13 +503,14 @@ async function runQueue() {
       const data = await invoke<GpxFile>("load_gpx", { path });
       if (cancelled) break; // Leave nothing half-added after Cancel.
       const f: Loaded = {
-        id: nextId++,
+        id: nextId,
         path,
         data,
-        color: COLORS[(nextId - 2) % COLORS.length],
+        color: COLORS[(nextId - 1) % COLORS.length],
         visible: true,
         layer: L.featureGroup().addTo(map),
       };
+      nextId++;
       files.push(f);
       added.push(f);
       buildLayer(f);
@@ -406,7 +536,7 @@ async function runQueue() {
     notice(`Cancelled. Opened ${added.length} file${added.length === 1 ? "" : "s"}, ${skipped + 1} not opened.`);
   }
   if (failed.length) {
-    notice(`Couldn't open ${failed.length} file${failed.length === 1 ? "" : "s"}.`, { error: true, items: failed });
+    notice(`Couldn't open ${failed.length} file${failed.length === 1 ? "" : "s"}`, { error: true, items: failed });
   }
 }
 
@@ -434,16 +564,20 @@ $("open-btn").addEventListener("click", () => void showOpenDialog());
 $("open-kbd").textContent = shortcut;
 $("empty-kbd").textContent = shortcut;
 
+// On macOS the menu bar owns ⌘O and sends "menu-open"; elsewhere the window handles Ctrl+O.
 window.addEventListener("keydown", (e) => {
-  if ((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === "o") {
+  if (!isMac && e.ctrlKey && e.key.toLowerCase() === "o") {
     e.preventDefault();
     void showOpenDialog();
   }
 });
+void listen("menu-open", () => void showOpenDialog());
 
 // Links must never navigate the app window away.
 document.addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest("a")) e.preventDefault();
+  if ((e.target as HTMLElement).closest("a:not(.leaflet-control-zoom-in):not(.leaflet-control-zoom-out)")) {
+    e.preventDefault();
+  }
 });
 
 const overlay = $("drop-overlay");
@@ -458,7 +592,7 @@ void getCurrentWebview().onDragDropEvent((event) => {
     const gpx = p.paths.filter((x) => /\.gpx$/i.test(x));
     const other = p.paths.length - gpx.length;
     if (other > 0) {
-      notice(`Skipped ${other} file${other === 1 ? "" : "s"} that ${other === 1 ? "isn't a" : "aren't"} .gpx.`);
+      notice(`Skipped ${other} file${other === 1 ? "" : "s"} that ${other === 1 ? "isn't a" : "aren't"} .gpx`);
     }
     if (gpx.length) openPaths(gpx);
   }
@@ -467,7 +601,7 @@ void getCurrentWebview().onDragDropEvent((event) => {
 void invoke<AppInfo>("app_info").then((info) => {
   $("version").textContent = `v${info.version}`;
   if (info.data_dir_error) {
-    notice(`GPX-Z can't write to its data folder, so map tiles won't be saved for offline use.`, {
+    notice("GPX-Z can't write to its data folder, so map tiles won't be saved for offline use", {
       error: true,
       items: [`Folder: ${info.data_dir}`, `Reason: ${info.data_dir_error}`],
     });
