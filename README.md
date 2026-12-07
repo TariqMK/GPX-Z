@@ -2,6 +2,8 @@
 
 See your GPX tracks on a map, with distance, time and climbing for each one. No accounts or tracking. Maps you have already viewed work offline.
 
+Website: [tariqmk.github.io/GPX-Z](https://tariqmk.github.io/GPX-Z/)
+
 **Contents:** [What it does](#what-it-does) · [Privacy](#privacy) · [Download](#download) · [How to use](#how-to-use) · [For developers](#for-developers)
 
 <picture>
@@ -148,6 +150,27 @@ Screenshots come from the real web UI in a headless browser, with made-up routes
 The icon files, banner and social card are drawn from `assets/icon/gpx-z.svg` and `assets/icon/gpx-z-small.svg`. This needs Python 3.10 or later with PySide6:
 
     python assets/make_assets.py
+
+After this script runs, refresh the copies the website uses:
+
+1. Copy `assets/icon/gpx-z.svg` to `docs/icon.svg`.
+2. Copy `assets/social-card.png` to `docs/social-card.png`.
+3. Make `docs/apple-touch-icon.png` again from `assets/icon/gpx-z.png`, at 180 x 180 px.
+
+</details>
+
+<details>
+<summary><strong>Update the website</strong></summary>
+
+The website is in `docs/`. GitHub Pages serves it from `main` / `docs` at https://tariqmk.github.io/GPX-Z/. It is plain HTML, CSS and JavaScript, with no build step.
+
+- `docs/index.html` holds the text. `docs/app.js` draws the app previews from made-up routes and fills in the download links from the latest release.
+- The colours at the top of `docs/style.css` copy the tokens in `src/styles.css`. When the app's colours change, change them there too.
+- The download links find the release files by the end of their names: `windows-x64.exe`, `macos-arm64.zip` and `linux-x64.tar.gz`. If you rename the release files, change `ASSET` in `docs/app.js`.
+
+To preview it, serve the folder, then open http://127.0.0.1:8765:
+
+    python3 -m http.server 8765 --bind 127.0.0.1 --directory docs
 
 </details>
 
