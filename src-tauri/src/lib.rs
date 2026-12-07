@@ -423,6 +423,19 @@ pub fn self_test() -> i32 {
     let tmp = std::env::temp_dir().join(format!("gpx-z-self-test-{}", std::process::id()));
     if let Err(e) = ensure_writable(&tmp) {
         problems.push(format!("can't write a temporary data folder: {e}"));
+    } else {
+        // Export a planned route twice to the same file: the second save must replace the first.
+        let plan = tmp.join("Planned route.gpx");
+        let first = [(0.0, 0.0, Some(10.0)), (0.001, 0.0, Some(20.0))];
+        let second = [(0.0, 0.0, None), (0.001, 0.0, None), (0.002, 0.0, None)];
+        let saved = save_plan(&plan, "Plan", &first, gpx::Kind::Track)
+            .and_then(|_| save_plan(&plan, "Plan", &second, gpx::Kind::Route))
+            .and_then(|_| read_gpx(&plan));
+        match saved {
+            Ok(f) if f.routes.first().is_some_and(|r| r.points.len() == 3) => {}
+            Ok(_) => problems.push("route export didn't replace the earlier file".into()),
+            Err(e) => problems.push(format!("route export failed: {e}")),
+        }
     }
     let _ = fs::remove_dir_all(&tmp);
 
