@@ -176,27 +176,28 @@ jobs:
 
       - name: Collect the build
         run: |
-          mkdir dist
+          # Not "dist": Vite writes the web files there.
+          mkdir app-build
           out=src-tauri/target/release
           case "$RUNNER_OS" in
-            Windows) cp "$out/$BIN_NAME.exe" "dist/$APP_NAME.exe" ;;
-            macOS) cp -R "$out/bundle/macos/$APP_NAME.app" dist/ ;;
+            Windows) cp "$out/$BIN_NAME.exe" "app-build/$APP_NAME.exe" ;;
+            macOS) cp -R "$out/bundle/macos/$APP_NAME.app" app-build/ ;;
             Linux)
               shopt -s nullglob
               images=("$out"/bundle/appimage/*.AppImage)
               [ "${#images[@]}" -eq 1 ] || { echo "::error::Expected one AppImage, found ${#images[@]}"; exit 1; }
-              cp "${images[0]}" "dist/$APP_NAME.AppImage"
-              chmod +x "dist/$APP_NAME.AppImage"
+              cp "${images[0]}" "app-build/$APP_NAME.AppImage"
+              chmod +x "app-build/$APP_NAME.AppImage"
               ;;
           esac
-          ls -la dist
+          ls -la app-build
 
       # Tauri sets the version in Get Info, but macOS needs plain X.Y.Z, so a branch build's -label.N
       # is left off. Editing Info.plist breaks the ad-hoc signature, so sign again.
       - name: Stamp the version and check the icon (macOS)
         if: runner.os == 'macOS'
         run: |
-          app="dist/$APP_NAME.app"
+          app="app-build/$APP_NAME.app"
           plist="$app/Contents/Info.plist"
           if [ "$RELEASE" != test ]; then
             v="${TAG#v}"; v="${v%%-*}"
@@ -209,7 +210,7 @@ jobs:
 
       - name: Check nothing sits beside the executable (Windows, Linux)
         if: runner.os != 'macOS'
-        run: test "$(ls dist | wc -l)" -eq 1 || { echo "::error::dist must hold one file only"; exit 1; }
+        run: test "$(ls app-build | wc -l)" -eq 1 || { echo "::error::app-build must hold one file only"; exit 1; }
 
       # Starts the real build. It proves the web files, icon and parser are inside and the version is right.
       # A windowed .exe has no console, so Windows checks the exit code only.
@@ -219,9 +220,9 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             macOS)
-              app="dist/$APP_NAME.app"
+              app="app-build/$APP_NAME.app"
               exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" ;;
-            Linux) exe="dist/$APP_NAME.AppImage" ;;
+            Linux) exe="app-build/$APP_NAME.AppImage" ;;
           esac
           output=$("$exe" --self-test)
           echo "$output"
@@ -234,7 +235,7 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
-          $p = Start-Process "dist/$env:APP_NAME.exe" -ArgumentList '--self-test' -Wait -PassThru
+          $p = Start-Process "app-build/$env:APP_NAME.exe" -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Self-test failed with exit code $($p.ExitCode)" }
 
       - name: Package
@@ -242,9 +243,9 @@ jobs:
           mkdir out
           name="$APP_NAME-$TAG-$TARGET"
           case "$RUNNER_OS" in
-            Windows) cp "dist/$APP_NAME.exe" "out/$name.exe" ;;
-            macOS) ditto -c -k --keepParent "dist/$APP_NAME.app" "out/$name.zip" ;;
-            Linux) tar -czf "out/$name.tar.gz" -C dist "$APP_NAME.AppImage" ;;
+            Windows) cp "app-build/$APP_NAME.exe" "out/$name.exe" ;;
+            macOS) ditto -c -k --keepParent "app-build/$APP_NAME.app" "out/$name.zip" ;;
+            Linux) tar -czf "out/$name.tar.gz" -C app-build "$APP_NAME.AppImage" ;;
           esac
           ls -la out
 
