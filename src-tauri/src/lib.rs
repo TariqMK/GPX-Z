@@ -159,16 +159,20 @@ pub fn run() {
             take_open_requests
         ])
         .setup(move |app| {
+            // Built hidden, then sized to fit the screen before it is shown.
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(APP_NAME)
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(820.0, 520.0);
+                .inner_size(WINDOW_SIZE.0, WINDOW_SIZE.1)
+                .min_inner_size(MIN_WINDOW_SIZE.0, MIN_WINDOW_SIZE.1)
+                .visible(false);
             // Keep the webview's own files in the data folder too (Windows and Linux;
             // macOS ignores this setting).
             if writable {
                 window = window.data_directory(dir.join("webview"));
             }
-            window.build()?;
+            let window = window.build()?;
+            fit_to_screen(&window);
+            window.show()?;
             #[cfg(target_os = "macos")]
             install_macos_menu(app)?;
             Ok(())
@@ -189,6 +193,51 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+/// Preferred and smallest window content sizes, in logical pixels.
+const WINDOW_SIZE: (f64, f64) = (1280.0, 820.0);
+const MIN_WINDOW_SIZE: (f64, f64) = (820.0, 520.0);
+/// Room kept for the title bar and window frame, which sit outside the content size. It also
+/// covers Ubuntu's dock and GNOME's top bar, because Wayland reports the whole screen as the work area.
+const FRAME: (f64, f64) = (80.0, 80.0);
+
+/// Content size and minimum size for a screen work area (logical pixels), so the whole
+/// window fits on small screens. Large screens get the preferred size.
+fn fitted_sizes(area_w: f64, area_h: f64) -> ((f64, f64), (f64, f64)) {
+    let w = WINDOW_SIZE.0.min(area_w - FRAME.0).max(1.0);
+    let h = WINDOW_SIZE.1.min(area_h - FRAME.1).max(1.0);
+    ((w, h), (MIN_WINDOW_SIZE.0.min(w), MIN_WINDOW_SIZE.1.min(h)))
+}
+
+/// Shrinks the window to the work area of its screen (the screen without the taskbar,
+/// Dock or menu bar) when the preferred size doesn't fit, then centres it.
+fn fit_to_screen(window: &tauri::WebviewWindow) {
+    // Wayland reports no current or primary monitor for a window that isn't shown yet,
+    // so fall back to the smallest screen: the window then fits wherever it opens.
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .or_else(|| {
+            let all = window.available_monitors().ok()?;
+            all.into_iter().min_by_key(|m| {
+                let a = m.work_area().size.to_logical::<f64>(m.scale_factor());
+                (a.width * a.height) as u64
+            })
+        });
+    let Some(monitor) = monitor else { return };
+    let area = monitor
+        .work_area()
+        .size
+        .to_logical::<f64>(monitor.scale_factor());
+    let ((w, h), (min_w, min_h)) = fitted_sizes(area.width, area.height);
+    if (w, h) != WINDOW_SIZE {
+        let _ = window.set_min_size(Some(tauri::LogicalSize::new(min_w, min_h)));
+        let _ = window.set_size(tauri::LogicalSize::new(w, h));
+    }
+    let _ = window.center();
 }
 
 /// The standard macOS menu bar, with File › Open… (⌘O) sending `menu-open` to the UI.
@@ -320,6 +369,23 @@ mod tests {
         let before = fs::read(&p).unwrap();
         assert_eq!(read_gpx(&p).unwrap().name, "Morning ride");
         assert_eq!(fs::read(&p).unwrap(), before, "file must not change");
+    }
+
+    #[test]
+    fn window_keeps_preferred_size_on_large_screens() {
+        assert_eq!(fitted_sizes(1920.0, 1080.0), (WINDOW_SIZE, MIN_WINDOW_SIZE));
+    }
+
+    #[test]
+    fn window_fits_small_screens() {
+        // The Windows test VM: 1024 x 768 with the taskbar removed.
+        let ((w, h), (min_w, min_h)) = fitted_sizes(1024.0, 720.0);
+        assert!(w + FRAME.0 <= 1024.0 && h + FRAME.1 <= 720.0);
+        assert_eq!((min_w, min_h), MIN_WINDOW_SIZE);
+        // Smaller than the usual minimum: the minimum shrinks so the window still fits.
+        let ((w, h), (min_w, min_h)) = fitted_sizes(640.0, 450.0);
+        assert!(w + FRAME.0 <= 640.0 && h + FRAME.1 <= 450.0);
+        assert!(min_w <= w && min_h <= h);
     }
 
     #[test]
