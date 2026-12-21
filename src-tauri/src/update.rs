@@ -164,19 +164,24 @@ pub fn read_answer(status: u16, body: &str, current: &str) -> Result<UpdateInfo,
     }
 }
 
+fn agent() -> ureq::Agent {
+    crate::net::agent(TIMEOUT, false)
+}
+
+/// Turns a failed connection into a sentence for the user.
+fn explain_failure(e: &ureq::Error) -> String {
+    crate::net::certificate_problem(e, "api.github.com")
+        .unwrap_or_else(|| format!("Can't reach GitHub: {e}. Check the internet connection."))
+}
+
 /// Asks GitHub for the latest release. Blocks for up to 10 s, so call it off the UI thread.
 pub fn check() -> Result<UpdateInfo, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut resp = agent
+    let mut resp = agent()
         .get(LATEST_URL)
         .header("User-Agent", &format!("{APP_NAME}/{VERSION}"))
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("Can't reach GitHub: {e}. Check the internet connection."))?;
+        .map_err(|e| explain_failure(&e))?;
     let status = resp.status().as_u16();
     let body = resp
         .body_mut()
@@ -308,6 +313,23 @@ mod tests {
         );
         let ok = read_answer(200, &release("v1.0.0").to_string(), "1.0.0").unwrap();
         assert_eq!(ok.case, "current");
+    }
+
+    #[test]
+    fn system_checks_certificates() {
+        crate::net::assert_system_checks_certificates(&agent());
+    }
+
+    #[test]
+    fn certificate_failure_does_not_blame_the_connection() {
+        let refused = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        let msg = explain_failure(&ureq::Error::Rustls(refused));
+        assert!(
+            msg.contains("security certificate of api.github.com"),
+            "{msg}"
+        );
+        let msg = explain_failure(&ureq::Error::HostNotFound);
+        assert!(msg.contains("Check the internet connection"), "{msg}");
     }
 
     #[test]

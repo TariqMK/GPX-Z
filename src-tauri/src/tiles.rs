@@ -53,13 +53,9 @@ impl TileId {
 
 impl TileCache {
     pub fn new(dir: Option<PathBuf>, version: &str) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(15)))
-            .build()
-            .into();
         Self {
             dir,
-            agent,
+            agent: crate::net::agent(Duration::from_secs(15), true),
             // The OSM tile policy requires an identifying User-Agent.
             user_agent: format!("GPX-Z/{version} (desktop GPX viewer)"),
         }
@@ -183,6 +179,11 @@ mod tests {
         let resp = cache.respond("/3/1/2.png");
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.body(), b"PNGDATA");
+    }
+
+    #[test]
+    fn system_checks_certificates() {
+        crate::net::assert_system_checks_certificates(&TileCache::new(None, "test").agent);
     }
 
     #[test]

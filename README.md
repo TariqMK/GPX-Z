@@ -58,6 +58,7 @@ GPX-Z only reads the files you open. It never changes, moves or deletes them. **
 - When you plan a route, a section set to **Follow paths** asks BRouter (brouter.de) for a path. The app sends only the two end points of that section, the activity (hiking, walking or cycling), and the app name and version. Like any website, BRouter also sees your internet address. Your files and the rest of the route are not sent.
 - Straight-line sections make no connection. A route planned with straight lines only stays on your computer.
 - When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
+- Your operating system checks the security certificate of each of these sites, as it does for other apps. To do this, it can contact the organisation that issued the certificate, or Microsoft or Apple.
 - The app makes no other connections.
 
 ## Download

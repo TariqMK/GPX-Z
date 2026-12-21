@@ -27,14 +27,9 @@ pub struct Router {
 
 impl Router {
     pub fn new(version: &str) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
-            // Read the body of error answers: BRouter explains the problem there.
-            .http_status_as_error(false)
-            .build()
-            .into();
         Self {
-            agent,
+            // Read the body of error answers: BRouter explains the problem there.
+            agent: crate::net::agent(Duration::from_secs(30), false),
             user_agent: format!("GPX-Z/{version} (desktop GPX viewer)"),
         }
     }
@@ -52,9 +47,7 @@ impl Router {
             .get(&url)
             .header("User-Agent", &self.user_agent)
             .call()
-            .map_err(|_| {
-                "Couldn't reach BRouter (brouter.de). Check the internet connection.".to_string()
-            })?;
+            .map_err(|e| explain_failure(&e))?;
         let ok = resp.status().is_success();
         let body = resp
             .body_mut()
@@ -99,6 +92,13 @@ pub fn parse_geojson(text: &str) -> Result<Vec<PlanPoint>, String> {
         return Err(bad());
     }
     Ok(out)
+}
+
+/// Turns a failed connection into a sentence for the user.
+fn explain_failure(e: &ureq::Error) -> String {
+    crate::net::certificate_problem(e, "brouter.de").unwrap_or_else(|| {
+        "Couldn't reach BRouter (brouter.de). Check the internet connection.".into()
+    })
 }
 
 /// Turns BRouter's error text into a sentence for the user.
@@ -167,6 +167,20 @@ mod tests {
         assert!(pts.iter().all(|p| p.2.is_some()), "BRouter gives heights");
         let err = r.route([0.0, 0.0], [0.0, 0.01], "hiking").unwrap_err();
         assert!(err.contains("no map data"), "{err}");
+    }
+
+    #[test]
+    fn system_checks_certificates() {
+        crate::net::assert_system_checks_certificates(&Router::new("test").agent);
+    }
+
+    #[test]
+    fn certificate_failure_does_not_blame_the_connection() {
+        let refused = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+        let msg = explain_failure(&ureq::Error::Rustls(refused));
+        assert!(msg.contains("security certificate of brouter.de"), "{msg}");
+        let msg = explain_failure(&ureq::Error::HostNotFound);
+        assert!(msg.contains("Check the internet connection"), "{msg}");
     }
 
     #[test]

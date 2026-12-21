@@ -2,6 +2,7 @@
 //! the `tiles://` map protocol and the `--self-test` used by release builds.
 
 mod gpx;
+mod net;
 mod routing;
 mod tiles;
 mod update;
