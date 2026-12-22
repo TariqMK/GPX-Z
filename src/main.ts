@@ -1,7 +1,8 @@
 // GPX-Z main UI: opens GPX files (dialog, drag and drop, menu or the OS), draws
 // them on the OpenStreetMap map, and shows the file list and an inspector with
-// the selected file's figures and elevation profile. A planned route (see
-// planner.ts) is shown as an unsaved file in the list until it is exported.
+// the selected file's figures and elevation profile. The sidebar has two tabs: Files,
+// and Plan route, which holds the planner's controls (see planner.ts). The planned route
+// is kept as a draft entry in `files`; the Plan route tab is open while it is selected.
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -92,6 +93,8 @@ let hoverMarker: L.CircleMarker | null = null;
 
 const files: Loaded[] = [];
 let selectedId: number | null = null;
+/** The file to go back to when the Files tab is opened again. */
+let lastFileId: number | null = null;
 let nextId = 1;
 let showAllDetails = false;
 
@@ -260,10 +263,11 @@ function routeGlyph(color: string) {
 function renderList() {
   const list = $("file-list");
   list.replaceChildren();
-  $("files-empty").hidden = files.length > 0;
-  $("empty-state").hidden = files.length > 0;
+  const opened = openFiles();
+  $("files-empty").hidden = opened.length > 0;
+  $("empty-state").hidden = opened.length > 0 || planningActive() || planner.pointCount > 0;
 
-  for (const f of files) {
+  for (const f of opened) {
     const li = document.createElement("li");
     li.className = "file-row";
     li.classList.toggle("selected", f.id === selectedId);
@@ -300,7 +304,7 @@ function renderList() {
     name.textContent = f.data.name;
     const meta = document.createElement("span");
     meta.className = "file-meta";
-    meta.textContent = rowMeta(f.data, f.draft);
+    meta.textContent = rowMeta(f.data);
     text.append(name, meta);
     text.addEventListener("click", () => select(f.id, true));
 
@@ -308,19 +312,16 @@ function renderList() {
     eye.classList.add("eye-btn");
     eye.addEventListener("click", () => toggleVisible(f));
 
-    const close = iconButton(
-      ICONS.close,
-      f.draft ? "Discard the planned route" : "Close file (the file is not changed)",
-    );
-    close.addEventListener("click", () => removeFile(f));
+    const close = iconButton(ICONS.close, "Close file (the file is not changed)");
+    close.addEventListener("click", () => closeFile(f));
 
     li.append(colourBtn, text, eye, close);
     list.append(li);
   }
 }
 
-function rowMeta(d: GpxFile, draft = false) {
-  const parts: string[] = draft ? ["Not saved"] : [];
+function rowMeta(d: GpxFile) {
+  const parts: string[] = [];
   if (d.stats.points > 1) parts.push(fmtDistance(d.stats.distance_m));
   if (d.stats.start_time_ms !== null) parts.push(fmtDate(d.stats.start_time_ms, false));
   else if (d.waypoints.length) parts.push(`${d.waypoints.length} waypoint${d.waypoints.length === 1 ? "" : "s"}`);
@@ -451,6 +452,8 @@ $("details-btn").addEventListener("click", () => {
 
 function select(id: number | null, fit: boolean) {
   const prev = selected();
+  if (prev && !prev.draft) lastFileId = prev.id;
+  if (prev?.draft && prev.id !== id) planner.closePopup();
   selectedId = id;
   if (prev) buildLayer(prev);
   const f = selected();
@@ -461,7 +464,7 @@ function select(id: number | null, fit: boolean) {
   }
   renderList();
   showDetails();
-  updatePlannerBar();
+  updatePlanPanel();
   if (f && fit && !f.draft) fitTo([f.layer]);
 }
 
@@ -472,21 +475,13 @@ function toggleVisible(f: Loaded, render = true) {
   if (render) renderList();
 }
 
-function removeFile(f: Loaded) {
-  if (f.draft) {
-    void discardDraft();
-    return;
-  }
-  dropFile(f);
-}
-
-function dropFile(f: Loaded) {
+function closeFile(f: Loaded) {
   f.layer.remove();
   files.splice(files.indexOf(f), 1);
   if (selectedId === f.id) {
     hoverMarker?.remove();
     hoverMarker = null;
-    select(files.length ? files[files.length - 1].id : null, false);
+    select(openFiles().pop()?.id ?? null, false);
   } else {
     renderList();
   }
@@ -513,6 +508,8 @@ const emptyData = (name: string): GpxFile => ({
   profile: [],
 });
 
+/** The files in the Files tab: everything except the route being planned. */
+const openFiles = () => files.filter((f) => !f.draft);
 const draftFile = () => files.find((f) => f.draft) ?? null;
 const planningActive = () => draftFile()?.id === selectedId && selectedId !== null;
 const planName = () => planner.name.trim() || "New route";
@@ -545,7 +542,7 @@ async function refreshDraft(line: PlanPoint[]) {
   f.data = data;
   renderList();
   if (f.id === selectedId) showDetails();
-  updatePlannerBar();
+  updatePlanPanel();
 }
 
 function startPlanning() {
@@ -567,6 +564,7 @@ function startPlanning() {
   nextId++;
   files.push(f);
   ($("plan-name") as HTMLInputElement).value = planner.name;
+  setPlanColour(f.color);
   select(f.id, false);
 }
 
@@ -581,12 +579,17 @@ async function confirmDiscard() {
   });
 }
 
-async function discardDraft() {
-  const f = draftFile();
-  if (!f || !(await confirmDiscard())) return;
-  planner.reset();
-  dropFile(f);
-  updatePlannerBar();
+/** Goes back to the Files tab. The planned route stays on the map and in its own tab. */
+function showFiles() {
+  if (!planningActive()) return;
+  const opened = openFiles();
+  select((opened.find((f) => f.id === lastFileId) ?? opened.pop())?.id ?? null, false);
+}
+
+function setPlanColour(color: string) {
+  ($("plan-colour-input") as HTMLInputElement).value = color;
+  $("plan-colour").querySelector("svg")?.remove();
+  $("plan-colour").prepend(routeGlyph(color));
 }
 
 /** The exported route becomes an ordinary open file. */
@@ -617,9 +620,17 @@ function pathNotice(message: string, reason: string) {
   });
 }
 
-function updatePlannerBar() {
+function updatePlanPanel() {
   const active = planningActive();
-  $("planner-bar").hidden = !active;
+  $("files-panel").hidden = active;
+  $("plan-panel").hidden = !active;
+  for (const [id, on] of [
+    ["tab-files", !active],
+    ["tab-plan", active],
+  ] as const) {
+    $(id).setAttribute("aria-selected", String(on));
+    $(id).tabIndex = on ? 0 : -1;
+  }
   map.getContainer().classList.toggle("planning", active);
   if (!active) return;
   $("mode-follow").setAttribute("aria-pressed", String(planner.mode === "follow"));
@@ -644,19 +655,68 @@ function updatePlannerBar() {
         : "Save the route as a .gpx file";
 
   const n = planner.pointCount;
+  const dist = draftFile()!.data.stats.distance_m;
+  $("plan-summary").textContent = `${n} point${n === 1 ? "" : "s"}${n > 1 ? ` · ${fmtDistance(dist)}` : ""}`;
+
+  // Offer to change the sections already drawn: after a mode switch, and after the first
+  // straight section, where people often expect a path.
+  const follow = planner.mode === "follow";
+  const others = planner.otherMode;
+  const switched = planner.offer && others > 0;
+  const firstLine = !switched && n === 2 && !follow && others === 0;
+  const offer = $("plan-offer");
+  offer.hidden = !switched && !firstLine;
+  offer.textContent = firstLine
+    ? "Follow paths instead"
+    : `Change the ${others === 1 ? "" : `${others} `}${follow ? "straight" : "path"} section${others === 1 ? "" : "s"} too`;
+  offer.title = firstLine || follow ? "Finds paths with BRouter, online" : "";
+
   $("planner-status").textContent =
     finding > 0
       ? `Finding paths with BRouter… ${finding} left`
-      : n === 0
-        ? "Click the map to add the start point."
-        : n === 1
-          ? "Click the map to add the next point."
-          : "Drag a point to move it. Right-click a point to delete it. Click a section to change it.";
+      : switched
+        ? follow
+          ? "New points will follow paths."
+          : "New points will be joined by straight lines."
+        : n === 0
+          ? "Click the map to add the start point."
+          : n === 1
+            ? "Click the map to add the next point."
+            : firstLine
+              ? "This section is a straight line."
+              : "Drag a point to move it. Right-click a point to delete it. Click a section to change it.";
 }
 
-$("plan-btn").addEventListener("click", startPlanning);
+$("tab-files").addEventListener("click", showFiles);
+$("tab-plan").addEventListener("click", startPlanning);
+$("tab-plan").title = `Plan a new route (${planShortcut})`;
+// Arrow keys move between the two tabs, as in any tab list.
+document.querySelector(".tabs")!.addEventListener("keydown", (e) => {
+  const key = (e as KeyboardEvent).key;
+  if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+  e.preventDefault();
+  if (planningActive()) showFiles();
+  else startPlanning();
+  $(planningActive() ? "tab-plan" : "tab-files").focus();
+});
+$("empty-open").addEventListener("click", () => void showOpenDialog());
+$("empty-plan").addEventListener("click", startPlanning);
 $("plan-kbd").textContent = planShortcut;
-$("plan-btn").title = `Plan a new route (${planShortcut})`;
+$("plan-colour-input").addEventListener("input", (e) => {
+  const f = draftFile();
+  if (!f) return;
+  f.color = (e.target as HTMLInputElement).value;
+  setPlanColour(f.color);
+  buildLayer(f);
+  profile.setColor(f.color);
+  hoverMarker?.setStyle({ fillColor: f.color });
+});
+$("plan-offer").addEventListener("click", () => {
+  // The two offers both end with every section in one mode.
+  planner.setAllModes(planner.offer && planner.otherMode > 0 ? planner.mode : "follow");
+  updatePlanPanel();
+  $(`mode-${planner.mode}`).focus(); // The offer is gone, so keep keyboard focus nearby.
+});
 $("plan-name").addEventListener("input", (e) => {
   planner.name = (e.target as HTMLInputElement).value;
   planner.dirty = true;
@@ -664,8 +724,8 @@ $("plan-name").addEventListener("input", (e) => {
 });
 for (const mode of ["follow", "straight"] as const) {
   $(`mode-${mode}`).addEventListener("click", () => {
-    planner.mode = mode;
-    updatePlannerBar();
+    planner.setMode(mode);
+    updatePlanPanel();
   });
 }
 $("plan-activity").addEventListener("change", (e) => {

@@ -325,6 +325,20 @@ kbd {
   margin-top: 8px;
 }
 
+/* The two sections of the app: Files and Plan route. */
+.tabs {
+  flex-shrink: 0;
+  margin: 12px 12px 0;
+}
+.tabs.segmented button {
+  flex: 1;
+  height: 28px;
+  font-size: 13px;
+}
+.tabs.segmented button[aria-selected="true"] {
+  font-weight: 500;
+}
+
 .progress {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -393,9 +407,6 @@ kbd {
   min-height: 0;
   overflow-y: auto;
   padding: 16px 8px;
-}
-.files .label {
-  padding: 0 8px 4px;
 }
 .files-empty {
   padding: 0 8px;
@@ -590,8 +601,11 @@ kbd {
   font-size: 15px;
   font-weight: 500;
 }
-.empty-sub {
-  color: var(--text-2);
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  pointer-events: auto;
 }
 
 .drop-overlay {
@@ -742,17 +756,66 @@ kbd {
 
 /* Route planner */
 
-.files-head {
+.plan-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 12px 12px;
+}
+.plan-panel > * {
+  flex-shrink: 0;
+}
+.plan-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 4px;
+  gap: 4px;
 }
-.files .files-head .label {
-  padding: 0;
+.plan-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.plan-btn {
-  align-self: center;
+.plan-field .segmented button {
+  flex: 1;
+  height: 24px;
+}
+/* What to do next, and the offer to change sections already drawn. */
+.plan-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: 12px;
+}
+.plan-message .btn {
+  color: var(--text);
+}
+.plan-edit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.plan-summary {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.plan-export {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+.plan-export > * {
+  flex: 1;
+  justify-content: center;
 }
 
 /* A dark cross with a white edge, so it shows on both the light and the dark map. */
@@ -763,39 +826,10 @@ kbd {
   cursor: grab;
 }
 
-.planner-bar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 64px;
-  z-index: 800;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  pointer-events: none;
-}
-.planner-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  max-width: 100%;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08), var(--highlight);
-  pointer-events: auto;
-}
-.planner-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 .plan-name {
-  width: 150px;
-  height: 24px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
   padding: 0 8px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -806,7 +840,7 @@ kbd {
   user-select: text;
 }
 .plan-select {
-  height: 24px;
+  height: 28px;
   padding: 0 4px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -815,11 +849,7 @@ kbd {
   font: inherit;
   font-size: 12px;
 }
-.planner-bar .icon-btn {
-  width: 24px;
-  height: 24px;
-}
-.planner-bar button:disabled {
+.plan-panel button:disabled {
   opacity: 0.4;
   cursor: default;
   pointer-events: none;
@@ -832,15 +862,6 @@ kbd {
 .btn.primary:hover {
   background: color-mix(in srgb, var(--text) 85%, var(--bg));
 }
-.planner-status {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  color: var(--text-2);
-  font-size: 12px;
-  box-shadow: var(--shadow);
-}
-
 .segmented {
   display: inline-flex;
   padding: 2px;
@@ -858,7 +879,8 @@ kbd {
   font-size: 12px;
   cursor: pointer;
 }
-.segmented button[aria-pressed="true"] {
+.segmented button[aria-pressed="true"],
+.segmented button[aria-selected="true"] {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow), 0 0 0 1px var(--line-strong);

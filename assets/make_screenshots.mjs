@@ -405,7 +405,7 @@ try {
       await row.hover();
       await row.locator(".eye-btn").click();
     }
-    await page.locator("#plan-btn").click();
+    await page.locator("#tab-plan").click();
     await page.locator("#plan-name").fill(PLAN_NAME);
     const map = await page.locator("#map").boundingBox();
     for (const [x, y, mode] of PLAN_CLICKS) {
@@ -416,7 +416,7 @@ try {
       });
     }
     await page.mouse.move(map.x + map.width * 0.9, map.y + map.height * 0.9);
-    await page.waitForFunction(() => !document.querySelector(".file-meta").textContent.endsWith("Not saved"));
+    await page.waitForFunction(() => document.querySelector("#plan-summary").textContent.includes("km"));
     await settle();
     await shot("plan");
 

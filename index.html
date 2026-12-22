@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- GPX-Z main window: file list sidebar, map, and an inspector with stats and the elevation profile. -->
+<!-- GPX-Z main window: sidebar with the Files and Plan route tabs, map, and an inspector with stats and the elevation profile. -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -23,6 +23,11 @@
           </button>
         </header>
 
+        <div class="tabs segmented" role="tablist" aria-label="Sections">
+          <button id="tab-files" type="button" role="tab" aria-controls="files-panel" aria-selected="true">Files</button>
+          <button id="tab-plan" type="button" role="tab" aria-controls="plan-panel" aria-selected="false" tabindex="-1">Plan route</button>
+        </div>
+
         <div id="progress" class="progress" hidden>
           <div class="progress-text" id="progress-text"></div>
           <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
@@ -31,16 +36,59 @@
 
         <div id="notices" class="notices"></div>
 
-        <section class="files" aria-labelledby="files-title">
-          <div class="files-head">
-            <h2 class="label" id="files-title">Files</h2>
-            <button id="plan-btn" class="link-btn plan-btn" type="button">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-              <span>Plan route</span>
-            </button>
-          </div>
+        <section id="files-panel" class="files" role="tabpanel" aria-labelledby="tab-files">
           <p id="files-empty" class="files-empty">No files open</p>
           <ul id="file-list" class="file-list"></ul>
+        </section>
+
+        <section id="plan-panel" class="plan-panel" role="tabpanel" aria-labelledby="tab-plan" hidden>
+          <div class="plan-title">
+            <label id="plan-colour" class="colour-btn" title="Route colour">
+              <input id="plan-colour-input" type="color" aria-label="Route colour" />
+            </label>
+            <input id="plan-name" class="plan-name" type="text" aria-label="Route name" maxlength="120" spellcheck="false" />
+          </div>
+
+          <div class="plan-field">
+            <span class="label" id="plan-mode-label">Next points</span>
+            <div class="segmented" role="group" aria-labelledby="plan-mode-label">
+              <button id="mode-follow" type="button" title="New sections follow paths and roads (uses BRouter, online)">Follow paths</button>
+              <button id="mode-straight" type="button" title="New sections are straight lines (offline)">Straight line</button>
+            </div>
+          </div>
+
+          <div class="plan-field">
+            <label class="label" for="plan-activity">Activity</label>
+            <select id="plan-activity" class="plan-select" title="Activity for sections that follow paths">
+              <option value="hiking">Hiking</option>
+              <option value="walking">Walking</option>
+              <option value="cycling">Cycling</option>
+            </select>
+          </div>
+
+          <div class="plan-message">
+            <p id="planner-status" role="status"></p>
+            <button id="plan-offer" class="btn small" type="button" hidden></button>
+          </div>
+
+          <div class="plan-edit">
+            <span id="plan-summary" class="plan-summary"></span>
+            <button id="plan-undo" class="icon-btn" type="button" aria-label="Undo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+            </button>
+            <button id="plan-redo" class="icon-btn" type="button" aria-label="Redo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+            </button>
+            <button id="plan-clear" class="btn small" type="button">Clear</button>
+          </div>
+
+          <div class="plan-export">
+            <select id="plan-kind" class="plan-select" aria-label="Save as" title="Track: every app and device reads it. Route: the device works out its own path between the points.">
+              <option value="track">Save as track</option>
+              <option value="route">Save as route</option>
+            </select>
+            <button id="plan-export" class="btn primary" type="button">Export .gpx</button>
+          </div>
         </section>
       </aside>
 
@@ -49,40 +97,10 @@
           <div id="map"></div>
           <div id="empty-state" class="empty-state">
             <p class="empty-title">Drop GPX files here</p>
-            <p class="empty-sub">or select Open (<span id="empty-kbd"></span>) or Plan route (<span id="plan-kbd"></span>)</p>
-          </div>
-          <div id="planner-bar" class="planner-bar" hidden role="toolbar" aria-label="Route planner">
-            <div class="planner-row">
-              <input id="plan-name" class="plan-name" type="text" aria-label="Route name" maxlength="120" spellcheck="false" />
-              <div class="planner-group">
-                <div class="segmented" role="group" aria-label="New sections">
-                  <button id="mode-follow" type="button" title="New sections follow paths and roads (uses BRouter, online)">Follow paths</button>
-                  <button id="mode-straight" type="button" title="New sections are straight lines (offline)">Straight line</button>
-                </div>
-                <select id="plan-activity" class="plan-select" aria-label="Activity for sections that follow paths" title="Activity for sections that follow paths">
-                  <option value="hiking">Hiking</option>
-                  <option value="walking">Walking</option>
-                  <option value="cycling">Cycling</option>
-                </select>
-              </div>
-              <div class="planner-group">
-                <button id="plan-undo" class="icon-btn" type="button" aria-label="Undo">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
-                </button>
-                <button id="plan-redo" class="icon-btn" type="button" aria-label="Redo">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>
-                </button>
-                <button id="plan-clear" class="btn small" type="button">Clear</button>
-              </div>
-              <div class="planner-group">
-                <select id="plan-kind" class="plan-select" aria-label="Save as" title="Track: every app and device reads it. Route: the device works out its own path between the points.">
-                  <option value="track">Save as track</option>
-                  <option value="route">Save as route</option>
-                </select>
-                <button id="plan-export" class="btn small primary" type="button">Export .gpx</button>
-              </div>
+            <div class="empty-actions">
+              <button id="empty-open" class="btn" type="button">Open files <kbd id="empty-kbd"></kbd></button>
+              <button id="empty-plan" class="btn" type="button">Plan route <kbd id="plan-kbd"></kbd></button>
             </div>
-            <p id="planner-status" class="planner-status" role="status"></p>
           </div>
           <div id="drop-overlay" class="drop-overlay" hidden>
             <p>Drop to open</p>

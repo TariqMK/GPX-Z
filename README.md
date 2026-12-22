@@ -119,15 +119,17 @@ The map zooms to show the files. A progress bar shows while several files open. 
 - To close a file, point to it and select the close button. The file on your computer is not changed.
 
 ### Plan a route
-1. Select **Plan route** above the file list. On macOS you can also use **File › Plan Route** (⌘N); on Windows and Linux, press Ctrl+N.
-2. Select **Follow paths** or **Straight line** for the next sections. For **Follow paths**, select the activity: **Hiking**, **Walking** or **Cycling**.
+1. Select the **Plan route** tab at the top of the sidebar. On macOS you can also use **File › Plan Route** (⌘N); on Windows and Linux, press Ctrl+N.
+2. Under **Next points**, select **Follow paths** or **Straight line**. For **Follow paths**, select the activity: **Hiking**, **Walking** or **Cycling**.
 3. Click the map to add the start point, then click to add each next point.
 4. Change the route as needed:
    - To move a point, drag it.
    - To delete a point, right-click it. Backspace deletes the last point.
    - To change one section, click it. Then select **Follow paths**, **Straight line** or **Add point here**.
+   - To change all sections, select the other option under **Next points**. Then select the **Change … too** button that shows below it. To keep the sections as they are, add the next point instead.
+   - To remove all points, select **Clear**.
    - To undo or redo, use the arrow buttons, or ⌘Z and ⇧⌘Z (Ctrl+Z and Ctrl+Y on Windows and Linux).
-5. Type a name for the route in the name box.
+5. Type a name for the route in the name box. To change its colour, select the route icon next to the name.
 6. Select **Save as track** or **Save as route**:
    - **Track** keeps the exact line. Every app and device reads it. Use this if you are not sure.
    - **Route** lets your device work out its own path between the points.
@@ -135,11 +137,13 @@ The map zooms to show the files. A progress bar shows while several files open. 
 
 The exported file then shows in **Files** like any other file.
 
+Your open files stay on the map while you plan. You can select **Files** and then **Plan route** again: the route is kept while the app is open.
+
 > [!NOTE]
 > Sections that follow paths get heights from BRouter. Straight-line sections have no heights, so a route drawn only with straight lines has no elevation profile.
 
 > [!WARNING]
-> A planned route is not saved until you export it. To discard it, select the close button in its row. GPX-Z asks first if the route has points.
+> A planned route is not saved until you export it. If you close the window first, GPX-Z asks before it discards a route that has points.
 
 ### Check for updates
 1. Select the version number next to **GPX-Z** at the top of the sidebar.

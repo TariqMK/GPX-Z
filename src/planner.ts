@@ -53,6 +53,9 @@ export class Planner {
   activity: Activity = "hiking";
   kind: Kind = "track";
   dirty = false;
+  /** Set when the mode was just switched: offer to change the sections already drawn too.
+   *  Adding a point turns the offer down. */
+  offer = false;
 
   private points: Pt[] = [];
   private sections: Section[] = [];
@@ -88,6 +91,11 @@ export class Planner {
     return this.sections.filter((s) => s.state === "finding").length;
   }
 
+  /** Sections that don't use the mode chosen for the next points. */
+  get otherMode() {
+    return this.sections.filter((s) => s.mode !== this.mode).length;
+  }
+
   /** Starts again with an empty route. */
   reset() {
     this.points = [];
@@ -96,6 +104,7 @@ export class Planner {
     this.redoStack = [];
     this.name = "New route";
     this.dirty = false;
+    this.offer = false;
     this.closePopup();
   }
 
@@ -127,6 +136,7 @@ export class Planner {
   }
 
   addPoint(ll: L.LatLng) {
+    this.offer = false;
     const p: Pt = [ll.lat, ll.lng];
     this.edit(() => {
       const last = this.points[this.points.length - 1];
@@ -183,6 +193,21 @@ export class Planner {
     this.edit(() => {
       const s = this.sections[i];
       this.sections[i] = this.section(s.from, s.to, mode);
+    });
+  }
+
+  /** Chooses the mode for the next points. Sections already drawn stay as they are. */
+  setMode(mode: Mode) {
+    this.mode = mode;
+    this.offer = true;
+  }
+
+  /** Changes every section to one mode, as one undo step. The next points use it too. */
+  setAllModes(mode: Mode) {
+    this.mode = mode;
+    this.offer = false;
+    this.edit(() => {
+      this.sections = this.sections.map((s) => (s.mode === mode ? s : this.section(s.from, s.to, mode)));
     });
   }
 
@@ -336,7 +361,7 @@ export class Planner {
     });
   }
 
-  private closePopup() {
+  closePopup() {
     this.popup?.remove();
     this.popup = null;
   }
