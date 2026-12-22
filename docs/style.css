@@ -12,10 +12,23 @@
   --line-strong: rgba(28, 25, 23, 0.12);
   --hover: #efeeeb;
   --selected: #ebe9e5;
+  --chip: #f2f1ee;
   --danger: #b42318;
   --map-empty: #ebe9e3;
   --grid: rgba(28, 25, 23, 0.06);
+  --casing: #ffffff;
   --radius: 8px;
+
+  /* The drawn map */
+  --m-land: #f0f0e6;
+  --m-forest: #d4e7c5;
+  --m-contour: #c4ad86;
+  --m-water: #aad3df;
+  --m-road-case: #d8c9ad;
+  --m-road: #ffffff;
+  --m-major-case: #d39a5c;
+  --m-major: #f6d09a;
+  --m-trail: #a8683f;
 
   /* Page only. The orange comes from the app icon and marks the page's main actions. */
   --accent: #d64f24;
@@ -43,9 +56,22 @@
     --line-strong: rgba(239, 235, 230, 0.12);
     --hover: #211f1e;
     --selected: #262423;
+    --chip: #262423;
     --danger: #f97066;
     --map-empty: #242220;
     --grid: rgba(239, 235, 230, 0.05);
+    --casing: #1c1b1a;
+
+    /* The light map colours put through the app's dark map filter (.leaflet-tile-pane in src/styles.css). */
+    --m-land: #1e1e17;
+    --m-forest: #212f17;
+    --m-contour: #645439;
+    --m-water: #26424b;
+    --m-road-case: #483d29;
+    --m-road: #0f0f0f;
+    --m-major-case: #845c30;
+    --m-major: #4d3217;
+    --m-trail: #b08366;
 
     --accent: #ef6c3e;
     --accent-ink: #161514;
@@ -209,6 +235,13 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 .open-btn kbd { font: inherit; font-size: 11px; color: var(--muted); padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 4px; }
 .section-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 
+/* The app's two-way switches: the Files and Plan route tabs, and Next points. */
+.seg { display: flex; flex: none; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--chip); }
+.seg span { flex: 1; height: 24px; border-radius: 5px; font-size: 12px; line-height: 24px; text-align: center; white-space: nowrap; color: var(--muted); }
+.seg .on { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+.tabs span { height: 28px; font-size: 13px; line-height: 28px; }
+.tabs .on { font-weight: 500; }
+
 .file-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .file-row {
   display: grid;
@@ -257,8 +290,8 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   bottom: 0;
   padding: 1px 6px;
   font-size: 11px;
-  color: #333;
-  background: rgba(255, 255, 255, 0.75);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
 }
 .zoom {
   position: absolute;
@@ -290,22 +323,28 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 
 /* Map layers */
 
-.m-land { fill: #f0f0e6; }
-.m-forest { fill: #d4e7c5; }
-.m-contour { fill: none; stroke: #c4ad86; stroke-width: 0.9; opacity: 0.55; }
-.m-water { fill: #aad3df; }
-.m-river { fill: none; stroke: #aad3df; stroke-width: 5; stroke-linecap: round; }
-.m-case { fill: none; stroke: #d8c9ad; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-.m-road { fill: none; stroke: #ffffff; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
-.m-case-major { fill: none; stroke: #d39a5c; stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
-.m-major { fill: none; stroke: #f6d09a; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.m-land { fill: var(--m-land); }
+.m-forest { fill: var(--m-forest); }
+.m-contour { fill: none; stroke: var(--m-contour); stroke-width: 0.9; opacity: 0.55; }
+.m-water { fill: var(--m-water); }
+.m-river { fill: none; stroke: var(--m-water); stroke-width: 5; stroke-linecap: round; }
+.m-case { fill: none; stroke: var(--m-road-case); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.m-road { fill: none; stroke: var(--m-road); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.m-case-major { fill: none; stroke: var(--m-major-case); stroke-width: 8.5; stroke-linecap: round; stroke-linejoin: round; }
+.m-major { fill: none; stroke: var(--m-major); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.m-trail { fill: none; stroke: var(--m-trail); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.7; }
+.plan-line, .plan-dot { transition: opacity 250ms var(--ease); }
+.plan-case, .plan-path, .plan-straight { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.plan-case { stroke: var(--casing); stroke-width: 8; }
+.plan-path { stroke-width: 5; }
+.plan-straight { stroke-width: 5; stroke-dasharray: 0.1 9; }
+.plan-dot { stroke-width: 3; }
+.plan-dot:not(.end) { fill: var(--casing); }
+.marker circle { stroke: var(--casing); }
 .route { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 400ms var(--ease), stroke-width 300ms var(--ease); }
-.wpt { stroke: #fff; stroke-width: 2.5; }
+.wpt { stroke: var(--casing); stroke-width: 2.5; }
 .marker, .cursor, .cursor-dot { transition: transform 1s linear; }
 .no-anim, .no-anim * { transition: none !important; }
-@media (prefers-color-scheme: dark) {
-  .map-wrap svg, .demo-map svg { filter: brightness(0.92); }
-}
 
 /* Chart */
 
@@ -362,7 +401,18 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
 .demo { position: relative; border-top: 1px solid var(--hair); background: var(--bg); overflow: hidden; font: 13px/1.45 var(--ui); margin-top: auto; }
 
 .demo-map { height: 440px; border-top: 0; border-left: 1px solid var(--hair); display: grid; grid-template-columns: 248px minmax(0, 1fr); }
-.demo-map .sidebar { gap: 0; }
+.demo-map .sidebar { gap: 12px; }
+.panel-plan { margin-top: 24px; }
+.demo-plan .section-title { margin-bottom: 4px; }
+.demo-plan .box { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; line-height: 26px; }
+.plan-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.plan-name .glyph { display: grid; width: 20px; height: 20px; }
+.plan-message { flex: none; height: 88px; padding: 8px 12px; border-radius: 8px; background: var(--selected); color: var(--muted); font-size: 12px; overflow: hidden; }
+.plan-message .status { display: block; }
+.plan-message .offer { display: inline-block; height: 24px; margin-top: 8px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; line-height: 22px; background: var(--panel); color: var(--ink); }
+.plan-message .offer.press { background: var(--hover); transform: scale(0.96); }
+.plan-summary { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plan-export { flex: none; height: 28px; margin-top: auto; border-radius: 8px; background: var(--ink); color: var(--bg); line-height: 28px; text-align: center; }
 .demo-map .map-wrap { height: 100%; }
 
 .demo-stats { height: 316px; display: flex; flex-direction: column; justify-content: center; padding: 0 28px; background: var(--panel); }
@@ -479,6 +529,8 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   .demo-map .sidebar { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; }
   .demo-map .file-row { height: 36px; }
   .demo-map .file-name .sub { display: none; }
+  .demo-plan { height: 480px; }
+  .demo-plan .plan-name, .demo-plan .plan-activity, .demo-plan .plan-summary, .demo-plan .plan-export { display: none; }
   .demo-stats { padding: 0 20px; height: 300px; }
   .demo-profile { padding: 12px 12px 8px; height: 260px; }
   .grid { grid-template-columns: minmax(0, 1fr); margin-top: 48px; }

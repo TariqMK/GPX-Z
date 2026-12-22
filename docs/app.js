@@ -190,7 +190,7 @@ function drawMap(container, routes) {
     return { g, line };
   });
   const marker = s("g", { class: "marker", opacity: 0 }, svgEl);
-  const dot = s("circle", { r: 6.5, cx: 0, cy: 0, fill: "#fff", stroke: "#fff", "stroke-width": 2.5 }, marker);
+  const dot = s("circle", { r: 6.5, cx: 0, cy: 0, "stroke-width": 2.5 }, marker);
 
   container.insertAdjacentHTML("beforeend",
     '<div class="zoom" aria-hidden="true"><span>+</span><span>−</span></div><div class="attrib">© OpenStreetMap contributors</div>');
@@ -363,6 +363,10 @@ const isMac = /mac/i.test(navigator.userAgentData?.platform || navigator.platfor
 const SHORTCUT = isMac ? "⌘O" : "Ctrl+O";
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a1 1 0 0 0 1 1h14l3-8H7l-3 8"/></svg>';
 
+/** The sidebar's two tabs, as in the app. */
+const tabs = (plan) =>
+  `<div class="seg tabs"><span class="${plan ? "" : "on"}">Files</span><span class="${plan ? "on" : ""}">Plan route</span></div>`;
+
 // ---------- Hero: the app window ----------
 
 function heroApp(root) {
@@ -374,7 +378,8 @@ function heroApp(root) {
           <div class="brand"><strong>GPX-Z</strong><span class="version" data-version></span></div>
           <div class="open-btn">${ICON_FOLDER}Open<kbd>${SHORTCUT}</kbd></div>
         </div>
-        <div class="files"><div class="section-title">Files</div><ul class="file-list"></ul></div>
+        ${tabs(false)}
+        <ul class="file-list"></ul>
       </aside>
       <div class="main">
         <div class="map-wrap"></div>
@@ -434,7 +439,7 @@ function heroApp(root) {
 // ---------- Feature demos ----------
 
 function demoMap(root) {
-  root.innerHTML = '<aside class="sidebar"><div class="section-title">Files</div><ul class="file-list"></ul></aside><div class="map-wrap"></div>';
+  root.innerHTML = `<aside class="sidebar">${tabs(false)}<ul class="file-list"></ul></aside><div class="map-wrap"></div>`;
   const rows = fileList(root.querySelector(".file-list"), ROUTES);
   const map = drawMap(root.querySelector(".map-wrap"), ROUTES);
   map.select(0);
@@ -498,6 +503,106 @@ function demoProfile(root) {
       if (step < STEPS) place(step === 0);
     },
     resize: () => { chart.rerender(); place(true); },
+  };
+}
+
+// Footpaths for the planner demo, one per section of the planned route.
+const TRAILS = [
+  [[574, 520], [602, 496], [646, 510], [626, 474], [672, 482], [654, 446], [698, 452], [704, 416]],
+  [[704, 416], [734, 398], [758, 428], [796, 420], [812, 384]],
+  [[812, 384], [846, 356], [822, 322], [858, 296], [898, 288]],
+];
+
+/** Plans a route: two points make a straight line, one click makes it follow the paths. */
+function demoPlan(root) {
+  root.innerHTML = `
+    <aside class="sidebar">
+      ${tabs(true)}
+      <div class="plan-name"><span class="glyph">${GLYPH}</span><span class="box">Ridge hike</span></div>
+      <div class="plan-mode"><div class="section-title">Next points</div>
+        <div class="seg"><span data-mode="follow">Follow paths</span><span data-mode="straight">Straight line</span></div></div>
+      <div class="plan-activity"><div class="section-title">Activity</div><div class="box">Hiking</div></div>
+      <div class="plan-message"><span class="status"></span><span class="offer">Follow paths instead</span></div>
+      <div class="plan-summary"></div>
+      <div class="plan-export">Export .gpx</div>
+    </aside><div class="map-wrap"></div>`;
+  const color = "#c026d3";
+  root.querySelector(".glyph").style.color = color;
+  const wrap = root.querySelector(".map-wrap");
+  const sections = TRAILS.map((t, i) => densify(t, 90, seeded(401 + i)));
+  const points = [TRAILS[0][0], ...TRAILS.map((t) => t[t.length - 1])];
+  // The full route sets the zoom; its own line stays hidden, because the sections are drawn below.
+  const map = drawMap(wrap, [{ pts: sections.flat(), wpts: [], color }]);
+  map.setVisible(0, false);
+
+  const svgEl = wrap.querySelector("svg");
+  const line = (pts, cls, parent) => s("polyline", {
+    points: pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" "), class: cls, "vector-effect": "non-scaling-stroke",
+  }, parent);
+  for (const t of sections) line(t, "m-trail", svgEl);
+  const drawn = sections.map((t, i) => {
+    const pair = [[points[i], points[i + 1]], t].map((pts, follow) => {
+      const g = s("g", { class: "plan-line", opacity: 0 }, svgEl);
+      line(pts, "plan-case", g);
+      line(pts, follow ? "plan-path" : "plan-straight", g).setAttribute("stroke", color);
+      return g;
+    });
+    return { straight: pair[0], follow: pair[1] };
+  });
+  const dots = points.map((p) => s("circle", {
+    cx: p[0], cy: p[1], class: "plan-dot", stroke: color, fill: color, "vector-effect": "non-scaling-stroke", opacity: 0,
+  }, svgEl));
+  const length = (pts) => pts.reduce((d, p, i) => (i ? d + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) * M_PER_UNIT : 0), 0);
+
+  // The story, one entry per change: points on the map, the mode, and the text the app shows.
+  const HINT = "Drag a point to move it. Right-click a point to delete it. Click a section to change it.";
+  const STORY = [
+    { at: 0, n: 0, text: "Click the map to add the start point." },
+    { at: 2, n: 1, text: "Click the map to add the next point." },
+    { at: 4, n: 2, text: "This section is a straight line.", offer: true },
+    { at: 7, n: 2, text: "This section is a straight line.", offer: true, press: true },
+    { at: 8, n: 2, follow: true, text: HINT },
+    { at: 11, n: 3, follow: true, text: HINT },
+    { at: 13, n: 4, follow: true, text: HINT },
+  ];
+  const LENGTH = 18;
+  let t = 4; // Start with two points, so the first frame already shows the choice.
+
+  function show(st) {
+    drawn.forEach((d, i) => {
+      const on = i < st.n - 1;
+      d.straight.setAttribute("opacity", on && !st.follow ? 1 : 0);
+      d.follow.setAttribute("opacity", on && st.follow ? 1 : 0);
+    });
+    dots.forEach((d, i) => {
+      d.setAttribute("opacity", i < st.n ? 1 : 0);
+      d.classList.toggle("end", i > 0 && i === st.n - 1); // The end dot is filled, the others are rings.
+    });
+    root.querySelectorAll("[data-mode]").forEach((el) => el.classList.toggle("on", (el.dataset.mode === "follow") === !!st.follow));
+    root.querySelector(".status").textContent = st.text;
+    const offer = root.querySelector(".offer");
+    offer.style.visibility = st.offer ? "visible" : "hidden";
+    offer.classList.toggle("press", !!st.press);
+    const dist = sections.slice(0, Math.max(st.n - 1, 0))
+      .reduce((d, sec, i) => d + length(st.follow ? sec : [points[i], points[i + 1]]), 0);
+    root.querySelector(".plan-summary").textContent =
+      `${st.n} point${st.n === 1 ? "" : "s"}${st.n > 1 ? ` · ${fmtDistance(dist)}` : ""}`;
+  }
+  function fit() {
+    map.fit();
+    const k = +svgEl.style.getPropertyValue("--k") || 1;
+    dots.forEach((d) => d.setAttribute("r", 6 * k));
+  }
+  fit();
+  show(STORY[2]);
+
+  return {
+    tick() {
+      t = (t + 1) % LENGTH;
+      const st = STORY.find((x) => x.at === t);
+      if (st) show(st);
+    },
+    resize: fit,
   };
 }
 
@@ -567,6 +672,7 @@ function start() {
     demoMap(document.getElementById("demo-map")),
     demoStats(document.getElementById("demo-stats"), document.getElementById("stats-sw")),
     demoProfile(document.getElementById("demo-profile")),
+    demoPlan(document.getElementById("demo-plan")),
   ];
   let timer;
   window.addEventListener("resize", () => {
