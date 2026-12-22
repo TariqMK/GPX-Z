@@ -46,9 +46,10 @@
     --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     color-scheme: dark;
   }
-  /* Dim the map so it isn't the brightest thing in a dark window. */
+  /* Dark map: OpenStreetMap has no dark tiles, so flip the light ones. The hue turn puts
+     water back to blue and woods back to green. The cached tiles stay as they are. */
   .leaflet-tile-pane {
-    filter: brightness(0.78) contrast(1.05) saturate(0.85);
+    filter: invert(1) hue-rotate(180deg) contrast(0.88) saturate(0.8);
   }
 }
 
@@ -520,6 +521,10 @@ kbd {
     linear-gradient(90deg, var(--grid) 1px, transparent 1px);
   background-size: 48px 48px;
 }
+/* Leaflet's open hand is white on macOS and gets lost on the light map. The arrow has a contrasting outline. */
+#map.leaflet-grab {
+  cursor: default;
+}
 .leaflet-container {
   font: inherit;
 }
@@ -563,6 +568,7 @@ kbd {
   color: var(--text-2);
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   border-color: var(--text-2);
+  text-shadow: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -749,8 +755,9 @@ kbd {
   align-self: center;
 }
 
+/* A dark cross with a white edge, so it shows on both the light and the dark map. */
 #map.planning {
-  cursor: crosshair;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Cpath d='M13 1v24M1 13h24' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M13 2v22M2 13h22' stroke='%231c1917' stroke-width='2'/%3E%3C/svg%3E") 13 13, crosshair;
 }
 #map.planning .leaflet-marker-draggable {
   cursor: grab;
