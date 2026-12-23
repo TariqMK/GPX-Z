@@ -258,7 +258,8 @@ function standIn(data) {
     convertFileSrc: (p) => p,
     async invoke(cmd, args) {
       switch (cmd) {
-        case "app_info": return { version: D.version, data_dir: D.dataDir, data_dir_error: null };
+        case "app_info": return { version: D.version, data_dir: D.dataDir, log_file: D.dataDir + "/GPX-Z.log", data_dir_error: null };
+        case "log_event": return null;
         case "take_open_requests": return D.paths;
         case "load_gpx":
           if (args.path in D.files) return D.files[args.path];

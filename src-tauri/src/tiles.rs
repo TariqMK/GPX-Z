@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
 
 use tauri::http::{header, Response, StatusCode};
@@ -21,6 +22,12 @@ pub struct TileCache {
     dir: Option<PathBuf>,
     agent: ureq::Agent,
     user_agent: String,
+    from_cache: AtomicU64,
+    downloaded: AtomicU64,
+    failed: AtomicU64,
+    /// Failures since the last tile that worked. Only the first of a run is logged.
+    failing: AtomicU64,
+    unsaved: AtomicU64,
 }
 
 /// A tile address taken from a request path such as `/12/2047/1362.png`.
@@ -58,6 +65,11 @@ impl TileCache {
             agent: crate::net::agent(Duration::from_secs(15), true),
             // The OSM tile policy requires an identifying User-Agent.
             user_agent: format!("GPX-Z/{version} (desktop GPX viewer)"),
+            from_cache: AtomicU64::new(0),
+            downloaded: AtomicU64::new(0),
+            failed: AtomicU64::new(0),
+            failing: AtomicU64::new(0),
+            unsaved: AtomicU64::new(0),
         }
     }
 
@@ -71,6 +83,7 @@ impl TileCache {
         if let Some(p) = &cached {
             if is_fresh(p) {
                 if let Ok(bytes) = fs::read(p) {
+                    self.from_cache.fetch_add(1, Relaxed);
                     return png(bytes);
                 }
             }
@@ -78,18 +91,44 @@ impl TileCache {
 
         match self.download(&tile) {
             Ok(bytes) => {
+                self.downloaded.fetch_add(1, Relaxed);
+                let failures = self.failing.swap(0, Relaxed);
+                if failures > 0 {
+                    log::info!("Map tiles download again after {failures} failures");
+                }
                 if let Some(p) = &cached {
                     // A failed cache write is not an error for the map.
-                    let _ = write_atomic(p, &bytes);
+                    if let Err(e) = write_atomic(p, &bytes) {
+                        if self.unsaved.fetch_add(1, Relaxed) == 0 {
+                            log::warn!("Couldn't keep a map tile in the cache: {e}");
+                        }
+                    }
                 }
                 png(bytes)
             }
             // Offline or the server failed: an old cached copy is better than nothing.
-            Err(_) => match cached.and_then(|p| fs::read(p).ok()) {
-                Some(bytes) => png(bytes),
-                None => empty(StatusCode::SERVICE_UNAVAILABLE),
-            },
+            Err(e) => {
+                self.failed.fetch_add(1, Relaxed);
+                if self.failing.fetch_add(1, Relaxed) == 0 {
+                    log::warn!("tile.openstreetmap.org: map tile not downloaded: {e}");
+                }
+                match cached.and_then(|p| fs::read(p).ok()) {
+                    Some(bytes) => png(bytes),
+                    None => empty(StatusCode::SERVICE_UNAVAILABLE),
+                }
+            }
         }
+    }
+
+    /// One line for the whole session, because a line for each tile would flood the log.
+    pub fn log_totals(&self) {
+        log::info!(
+            "Map tiles: {} from the cache, {} downloaded, {} failed, {} not saved",
+            self.from_cache.load(Relaxed),
+            self.downloaded.load(Relaxed),
+            self.failed.load(Relaxed),
+            self.unsaved.load(Relaxed)
+        );
     }
 
     fn download(&self, t: &TileId) -> Result<Vec<u8>, ureq::Error> {

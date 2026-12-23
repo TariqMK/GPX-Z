@@ -2,7 +2,7 @@
 //! BRouter's public server (brouter.de). It is only used when the user sets a section
 //! to Follow paths. Only the section's two end points and the activity are sent.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::gpx::PlanPoint;
 
@@ -42,24 +42,57 @@ impl Router {
         activity: &str,
     ) -> Result<Vec<PlanPoint>, String> {
         let url = request_url(from, to, activity)?;
+        // The log never holds map positions, only the length of the section.
+        let km = crate::gpx::haversine_m(from[0], from[1], to[0], to[1]) / 1000.0;
+        let started = Instant::now();
+        let took = || {
+            format!(
+                "{activity}, {km:.1} km apart, {} ms",
+                started.elapsed().as_millis()
+            )
+        };
         let mut resp = self
             .agent
             .get(&url)
             .header("User-Agent", &self.user_agent)
             .call()
-            .map_err(|e| explain_failure(&e))?;
+            .map_err(|e| {
+                log::warn!("brouter.de: no answer: {e} ({})", took());
+                explain_failure(&e)
+            })?;
+        let status = resp.status().as_u16();
         let ok = resp.status().is_success();
         let body = resp
             .body_mut()
             .with_config()
             .limit(MAX_BYTES)
             .read_to_string()
-            .map_err(|e| format!("BRouter's answer couldn't be read: {e}"))?;
-        if ok {
+            .map_err(|e| {
+                log::warn!(
+                    "brouter.de: HTTP {status}, answer cut off: {e} ({})",
+                    took()
+                );
+                format!("BRouter's answer couldn't be read: {e}")
+            })?;
+        let result = if ok {
             parse_geojson(&body)
         } else {
             Err(explain_error(&body))
+        };
+        match &result {
+            Ok(path) => log::info!(
+                "brouter.de: HTTP {status}, path of {} points ({})",
+                path.len(),
+                took()
+            ),
+            // After ": " comes BRouter's own text, which doesn't belong in the log.
+            Err(e) => log::warn!(
+                "brouter.de: HTTP {status}, {} ({})",
+                e.split(": ").next().unwrap_or_default(),
+                took()
+            ),
         }
+        result
     }
 }
 

@@ -59,6 +59,8 @@ GPX-Z only reads the files you open. It never changes, moves or deletes them. **
 - Straight-line sections make no connection. A route planned with straight lines only stays on your computer.
 - When you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded.
 - Your operating system checks the security certificate of each of these sites, as it does for other apps. To do this, it can contact the organisation that issued the certificate, or Microsoft or Apple.
+- **Report a Problem…** opens a page on GitHub in your browser, with the app version and your operating system filled in. Nothing is sent until you submit it there.
+- The app keeps a log file, `GPX-Z.log`, in the `GPX-Z-data` folder. It records what the app does and any errors, including file names, to help fix problems. It never leaves your computer unless you send it. To find it, select **View Logs** at the bottom of the sidebar.
 - The app makes no other connections.
 
 ## Download
@@ -150,6 +152,14 @@ Your open files stay on the map while you plan. You can select **Files** and the
 2. Read the result. If a newer version is available, select **Open release page** to download it from GitHub.
 
 The app checks only when you select the version number. It never downloads or installs anything itself.
+
+### Report a problem
+1. Select **Report a Problem…** at the bottom of the sidebar. On macOS you can also use **Help › Report a Problem…**. A form opens in your browser.
+2. Describe what happened and how to make it happen again.
+3. To add the log file, select **View Logs** in the app, then drag `GPX-Z.log` into the form. The log can contain the names of files and folders, and issues on GitHub are public. Read the log first.
+4. Select the button to submit the form.
+
+You need a free GitHub account. If the app does not open, use these links: [report a bug](https://github.com/TariqMK/GPX-Z/issues/new?template=bug.yml) or [suggest an idea](https://github.com/TariqMK/GPX-Z/issues/new?template=idea.yml).
 
 ## For developers
 

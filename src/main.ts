@@ -49,6 +49,7 @@ interface UpdateInfo {
 interface AppInfo {
   version: string;
   data_dir: string;
+  log_file: string;
   data_dir_error: string | null;
 }
 
@@ -73,6 +74,22 @@ const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// ---------- Log ----------
+
+/** Adds a line to the app's log file. Never pass typed text or map positions. */
+function logEvent(message: string, level: "info" | "warning" | "error" = "info") {
+  invoke("log_event", { level, message }).catch(() => {}); // A failure to log is never shown.
+}
+const stackOf = (e: unknown) => {
+  if (!(e instanceof Error)) return String(e);
+  // Safari's stack leaves out the message.
+  return e.stack?.includes(e.message) ? e.stack : `${e}\n${e.stack ?? ""}`;
+};
+window.addEventListener("error", (e) => {
+  logEvent(`Error in the window: ${e.error ? stackOf(e.error) : `${e.message} (${e.filename}:${e.lineno})`}`, "error");
+});
+window.addEventListener("unhandledrejection", (e) => logEvent(`Error in the window: ${stackOf(e.reason)}`, "error"));
 
 // ---------- Map ----------
 
@@ -476,6 +493,7 @@ function toggleVisible(f: Loaded, render = true) {
 }
 
 function closeFile(f: Loaded) {
+  logEvent(`Closed ${baseName(f.path)}`);
   f.layer.remove();
   files.splice(files.indexOf(f), 1);
   if (selectedId === f.id) {
@@ -551,6 +569,7 @@ function startPlanning() {
     select(existing.id, false);
     return;
   }
+  logEvent("Planning a new route");
   planner.reset();
   const f: Loaded = {
     id: nextId,
@@ -571,12 +590,14 @@ function startPlanning() {
 /** Asks before throwing away a planned route that has points. */
 async function confirmDiscard() {
   if (!planner.dirty || planner.pointCount === 0) return true;
-  return ask("The planned route hasn't been exported. Discard it?", {
+  const discard = await ask("The planned route hasn't been exported. Discard it?", {
     title: "Discard planned route",
     kind: "warning",
     okLabel: "Discard",
     cancelLabel: "Keep",
   });
+  logEvent(`Asked about the unsaved route when closing: ${discard ? "discard" : "keep"}`);
+  return discard;
 }
 
 /** Goes back to the Files tab. The planned route stays on the map and in its own tab. */
@@ -616,6 +637,7 @@ function pathNotice(message: string, reason: string) {
   lastPathNotice?.remove();
   lastPathNotice = notice(message, {
     error: true,
+    logged: true, // By the Rust side, without BRouter's own text.
     items: [reason, "That section is drawn as a straight line. Click it to try again."],
   });
 }
@@ -714,6 +736,7 @@ $("plan-colour-input").addEventListener("input", (e) => {
 $("plan-offer").addEventListener("click", () => {
   // The two offers both end with every section in one mode.
   planner.setAllModes(planner.offer && planner.otherMode > 0 ? planner.mode : "follow");
+  logEvent(`All ${planner.pointCount - 1} sections changed to ${planner.mode}`);
   updatePlanPanel();
   $(`mode-${planner.mode}`).focus(); // The offer is gone, so keep keyboard focus nearby.
 });
@@ -724,22 +747,28 @@ $("plan-name").addEventListener("input", (e) => {
 });
 for (const mode of ["follow", "straight"] as const) {
   $(`mode-${mode}`).addEventListener("click", () => {
+    logEvent(`Next points: ${planner.mode} → ${mode}`);
     planner.setMode(mode);
     updatePlanPanel();
   });
 }
 $("plan-activity").addEventListener("change", (e) => {
-  planner.setActivity((e.target as HTMLSelectElement).value as Activity);
+  const activity = (e.target as HTMLSelectElement).value as Activity;
+  logEvent(`Activity: ${planner.activity} → ${activity}`);
+  planner.setActivity(activity);
 });
 $("plan-kind").addEventListener("change", (e) => {
   planner.kind = (e.target as HTMLSelectElement).value as Kind;
 });
 $("plan-undo").addEventListener("click", () => planner.undo());
 $("plan-redo").addEventListener("click", () => planner.redo());
-$("plan-clear").addEventListener("click", () => planner.clear());
+$("plan-clear").addEventListener("click", () => {
+  logEvent(`Cleared a planned route of ${planner.pointCount} points`);
+  planner.clear();
+});
 $("plan-export").addEventListener("click", async () => {
   try {
-    await planner.export();
+    if (!(await planner.export())) logEvent("Export cancelled in the Save dialog");
   } catch (e) {
     notice("Couldn't export the route", { error: true, items: [String(e)] });
   }
@@ -747,7 +776,8 @@ $("plan-export").addEventListener("click", async () => {
 
 // ---------- Notices ----------
 
-function notice(message: string, opts: { error?: boolean; items?: string[] } = {}) {
+function notice(message: string, opts: { error?: boolean; items?: string[]; logged?: boolean } = {}) {
+  if (opts.error && !opts.logged) logEvent(`Shown to the user: ${[message, ...(opts.items ?? [])].join(" | ")}`, "warning");
   const box = document.createElement("div");
   box.className = `notice${opts.error ? " error" : ""}`;
   box.setAttribute("role", opts.error ? "alert" : "status");
@@ -788,6 +818,7 @@ function openPaths(paths: string[]) {
 async function runQueue() {
   loading = true;
   cancelled = false;
+  const started = performance.now();
   const progress = $("progress");
   const bar = $("progress-bar");
   const text = $("progress-text");
@@ -836,6 +867,10 @@ async function runQueue() {
     select(added[added.length - 1].id, false);
     fitTo(added.map((f) => f.layer));
   }
+  logEvent(
+    `Opening files ${cancelled ? "cancelled" : "finished"}: ${added.length} opened, ${failed.length} failed, ` +
+      `${skipped} not tried, ${Math.round(performance.now() - started)} ms`,
+  );
   if (cancelled) {
     notice(`Cancelled. Opened ${added.length} file${added.length === 1 ? "" : "s"}, ${skipped + 1} not opened.`);
   }
@@ -924,6 +959,7 @@ void getCurrentWebview().onDragDropEvent((event) => {
     overlay.hidden = true;
     const gpx = p.paths.filter((x) => /\.gpx$/i.test(x));
     const other = p.paths.length - gpx.length;
+    logEvent(`Dropped ${p.paths.length} files, ${other} of them not .gpx`);
     if (other > 0) {
       notice(`Skipped ${other} file${other === 1 ? "" : "s"} that ${other === 1 ? "isn't a" : "aren't"} .gpx`);
     }
@@ -1000,7 +1036,42 @@ function showUpdateResult(result: { info: UpdateInfo } | { error: string }) {
 versionBtn.addEventListener("click", () => void checkForUpdates());
 window.addEventListener("resize", placeVersion);
 
+// ---------- Report a Problem and View Logs ----------
+
+let logFile = "";
+const fileManager = isMac ? "Finder" : isWindows ? "File Explorer" : "the file manager";
+
+function reportFailed(reason: unknown) {
+  notice("Couldn't open the report form", { error: true, items: [String(reason)] });
+}
+
+function viewLogsFailed(reason: unknown) {
+  logEvent(`View Logs failed: ${reason}`, "warning");
+  $<HTMLInputElement>("logs-path").value = logFile;
+  $("logs-reason").textContent = String(reason);
+  $("logs-copy").textContent = "Copy Path";
+  const dialog = $<HTMLDialogElement>("logs-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+$("logs-btn").title = `Show the log file in ${fileManager}`;
+$("report-btn").addEventListener("click", () => void invoke("report_problem").catch(reportFailed));
+$("logs-btn").addEventListener("click", () => void invoke("view_logs").catch(viewLogsFailed));
+$("logs-copy").addEventListener("click", () => {
+  // The web view can refuse navigator.clipboard, so copy the selected text.
+  $<HTMLInputElement>("logs-path").select();
+  if (document.execCommand("copy")) $("logs-copy").textContent = "Copied";
+});
+// The macOS Help menu runs these without the UI, and reports only failures.
+void listen<string>("report-failed", (e) => reportFailed(e.payload));
+void listen<string>("logs-failed", (e) => viewLogsFailed(e.payload));
+
 void invoke<AppInfo>("app_info").then((info) => {
+  logFile = info.log_file;
+  logEvent(
+    `Window ready: language ${navigator.language}, time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}, ` +
+      `${darkQuery.matches ? "dark" : "light"} appearance, ${innerWidth} x ${innerHeight} at ${devicePixelRatio}x`,
+  );
   setVersion(`v${info.version}`);
   if (info.data_dir_error) {
     notice("GPX-Z can't write to its data folder, so map tiles won't be saved for offline use", {

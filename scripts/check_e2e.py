@@ -144,6 +144,10 @@ for p in new:
     check(f'Tile {p.parent.parent.name}/{p.parent.name}/{p.name} is a PNG image',
           p.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n')
 check('The GPX file is unchanged', sha(copy) == orig)
+log = Path(args.data) / f'{APP_NAME}.log'
+session = log.read_text(encoding='utf-8').rpartition('Session started')[2] if log.is_file() else ''
+check('The log records the opened file', f'{SAMPLE_NAME}: ' in session, f'see {log}')
+check("The log doesn't show the home folder", bool(session) and str(Path.home()) not in session)
 
 if proc:  # Only when this script started the app; with --verify, whoever started it stops it.
     if proc.poll() is None:

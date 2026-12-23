@@ -325,6 +325,28 @@ kbd {
   margin-top: 8px;
 }
 
+.logs-path {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  user-select: text;
+}
+
+/* Help for users with a problem, below both tabs. */
+.sidebar-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-shrink: 0;
+  margin-top: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+}
+
 /* The two sections of the app: Files and Plan route. */
 .tabs {
   flex-shrink: 0;

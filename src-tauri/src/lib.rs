@@ -1,6 +1,8 @@
 //! GPX-Z app setup: the portable data folder, the commands the UI calls,
 //! the `tiles://` map protocol and the `--self-test` used by release builds.
 
+mod app_log;
+mod feedback;
 mod gpx;
 mod net;
 mod routing;
@@ -11,6 +13,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -18,11 +21,15 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 pub const APP_NAME: &str = "GPX-Z";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DATA_DIR_NAME: &str = "GPX-Z-data";
+/// Log areas for work done in this file.
+const FILES: &str = "gpx_z_lib::files";
+const EXPORT: &str = "gpx_z_lib::export";
 
 #[derive(Clone, Serialize)]
 struct AppInfo {
     version: String,
     data_dir: String,
+    log_file: String,
     /// Set when the data folder can't be written to. The map then works without a cache.
     data_dir_error: Option<String>,
 }
@@ -76,13 +83,41 @@ async fn load_gpx(path: String) -> Result<gpx::GpxFile, String> {
 
 /// Public so `examples/gpx_json.rs` (used by assets/make_screenshots.mjs) reads files exactly as the app does.
 pub fn read_gpx(path: &Path) -> Result<gpx::GpxFile, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Couldn't read the file: {e}"))?;
-    let text = String::from_utf8_lossy(&bytes);
-    let name = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Untitled".into());
-    gpx::parse(&text, &name)
+    let started = Instant::now();
+    let result = fs::read(path)
+        .map_err(|e| format!("Couldn't read the file: {e}"))
+        .and_then(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            if matches!(text, std::borrow::Cow::Owned(_)) {
+                log::warn!(target: FILES, "Not valid UTF-8, unreadable characters replaced: {}", path.display());
+            }
+            let name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Untitled".into());
+            Ok((gpx::parse(&text, &name)?, bytes.len()))
+        });
+    match result {
+        Ok((f, size)) => {
+            log::info!(
+                target: FILES,
+                "Opened {}: {} KB, {} tracks, {} routes, {} waypoints, {} points, {} with height, in {} ms",
+                path.display(),
+                size.div_ceil(1024),
+                f.tracks.len(),
+                f.routes.len(),
+                f.waypoints.len(),
+                f.stats.points,
+                f.profile.len(),
+                started.elapsed().as_millis()
+            );
+            Ok(f)
+        }
+        Err(e) => {
+            log::warn!(target: FILES, "Couldn't open {}: {e}", path.display());
+            Err(e)
+        }
+    }
 }
 
 /// Works out the figures of a route being planned, exactly as they will read once saved.
@@ -103,15 +138,27 @@ async fn save_gpx(
 ) -> Result<gpx::GpxFile, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(&path);
+        log::info!(
+            target: EXPORT,
+            "Exporting {} points as {kind:?} to {} (may replace a file: {replace})",
+            points.len(),
+            path.display()
+        );
         // The Save dialog asks before replacing a file. When the UI had to add ".gpx"
         // to the chosen name, nobody was asked about that file, so never replace it.
         if !replace && path.exists() {
+            log::warn!(target: EXPORT, "Not exported: a file with that name exists");
             return Err(format!(
                 "A file named \"{}\" already exists. Export again and choose another name.",
                 path.file_name().unwrap_or_default().to_string_lossy()
             ));
         }
-        save_plan(path, &name, &points, kind)
+        let result = save_plan(path, &name, &points, kind);
+        match &result {
+            Ok(_) => log::info!(target: EXPORT, "Export finished"),
+            Err(e) => log::error!(target: EXPORT, "Export failed: {e}"),
+        }
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -155,24 +202,31 @@ async fn check_for_updates() -> Result<update::UpdateInfo, String> {
 
 /// Opens a GPX-Z release page in the default browser. Any other address is refused.
 #[tauri::command]
-fn open_release_page(url: String) -> Result<(), String> {
+async fn open_release_page(url: String) -> Result<(), String> {
     if !update::is_release_page(&url) {
         return Err("Only GPX-Z release pages can be opened.".into());
     }
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("rundll32");
-        c.arg("url.dll,FileProtocolHandler");
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(&url)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Couldn't open the browser: {e}. The release page is {url}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        feedback::open_page(&url).map_err(|e| format!("{e} The release page is {url}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens the bug form on GitHub in the browser.
+#[tauri::command]
+async fn report_problem() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(feedback::report_problem)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Shows the log file in the file manager.
+#[tauri::command]
+async fn view_logs() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| feedback::view_logs(&data_dir()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Finds a path along roads and trails between two points (`[lat, lon]`) with BRouter.
@@ -235,18 +289,29 @@ fn path_args() -> Vec<String> {
 }
 
 pub fn run() {
+    let started = Instant::now();
     let dir = data_dir();
     let dir_error = ensure_writable(&dir).err();
+    app_log::start(&dir);
+    if let Some(e) = &dir_error {
+        log::error!("The data folder can't be written to, so map tiles aren't kept: {e}");
+    }
+    let from_os = path_args();
+    if !from_os.is_empty() {
+        log::info!("Files to open at the start: {}", from_os.len());
+    }
     let writable = dir_error.is_none();
     let info = AppInfo {
         version: VERSION.into(),
         data_dir: dir.display().to_string(),
+        log_file: app_log::path_in(&dir).display().to_string(),
         data_dir_error: dir_error,
     };
     let cache = Arc::new(tiles::TileCache::new(
         writable.then(|| dir.join("tiles")),
         VERSION,
     ));
+    let tiles_used = cache.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -254,7 +319,7 @@ pub fn run() {
         .manage(Arc::new(routing::Router::new(VERSION)))
         .manage(OpenRequests(Mutex::new(OpenState {
             ui_ready: false,
-            pending: path_args(),
+            pending: from_os,
         })))
         .register_asynchronous_uri_scheme_protocol("tiles", move |_ctx, request, responder| {
             let cache = cache.clone();
@@ -269,6 +334,9 @@ pub fn run() {
             route_section,
             check_for_updates,
             open_release_page,
+            report_problem,
+            view_logs,
+            app_log::log_event,
             take_open_requests
         ])
         .setup(move |app| {
@@ -288,11 +356,20 @@ pub fn run() {
             window.show()?;
             #[cfg(target_os = "macos")]
             install_macos_menu(app)?;
+            log_screens(&window);
+            log::info!(
+                "Window shown {} ms after the start",
+                started.elapsed().as_millis()
+            );
             Ok(())
         })
         .build(context())
         .expect("error while starting GPX-Z")
-        .run(|app, event| {
+        .run(move |app, event| {
+            if let tauri::RunEvent::Exit = event {
+                tiles_used.log_totals();
+                app_log::end();
+            }
             // macOS sends Open With and double-clicked files as an event, not arguments.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
@@ -301,6 +378,7 @@ pub fn run() {
                     .filter_map(|u| u.to_file_path().ok())
                     .map(|p| p.display().to_string())
                     .collect();
+                log::info!("Files macOS asked to open: {}", paths.len());
                 request_open(app, paths);
             }
             #[cfg(not(target_os = "macos"))]
@@ -353,8 +431,26 @@ fn fit_to_screen(window: &tauri::WebviewWindow) {
     let _ = window.center();
 }
 
+fn log_screens(window: &tauri::WebviewWindow) {
+    let screens: Vec<String> = window
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            format!(
+                "{} x {} at {}x",
+                m.size().width,
+                m.size().height,
+                m.scale_factor()
+            )
+        })
+        .collect();
+    log::info!("Screens: {} ({})", screens.len(), screens.join(", "));
+}
+
 /// The standard macOS menu bar, with File › Open… (⌘O) sending `menu-open` and
-/// File › Plan Route (⌘N) sending `menu-plan` to the UI.
+/// File › Plan Route (⌘N) sending `menu-plan` to the UI. Help holds Report a Problem and
+/// View Logs, which work without the UI; it only hears about failures.
 /// Windows and Linux keep no menu bar; the window handles Ctrl+O and Ctrl+N there.
 #[cfg(target_os = "macos")]
 fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
@@ -406,9 +502,12 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         true,
         &[&P::minimize(h, None)?, &P::maximize(h, None)?],
     )?;
+    let report = MenuItem::with_id(h, "report", "Report a Problem…", true, None::<&str>)?;
+    let logs = MenuItem::with_id(h, "logs", "View Logs", true, None::<&str>)?;
+    let help = Submenu::with_items(h, "Help", true, &[&report, &logs])?;
     app.set_menu(Menu::with_items(
         h,
-        &[&app_menu, &file, &edit, &view, &window],
+        &[&app_menu, &file, &edit, &view, &window, &help],
     )?)?;
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "open" => {
@@ -417,9 +516,26 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         "plan" => {
             let _ = app.emit("menu-plan", ());
         }
+        "report" => run_help(app, "report-failed", feedback::report_problem),
+        "logs" => run_help(app, "logs-failed", || feedback::view_logs(&data_dir())),
         _ => {}
     });
     Ok(())
+}
+
+/// Runs a Help menu item off the UI thread. A failure goes to the UI as `failed_event`.
+#[cfg(target_os = "macos")]
+fn run_help(
+    app: &tauri::AppHandle,
+    failed_event: &'static str,
+    action: fn() -> Result<(), String>,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = action() {
+            let _ = app.emit(failed_event, e);
+        }
+    });
 }
 
 /// Checks a finished build has everything it needs, without showing a window

@@ -380,6 +380,7 @@ function heroApp(root) {
         </div>
         ${tabs(false)}
         <ul class="file-list"></ul>
+        <div class="sidebar-foot"><span>Report a Problem…</span><span>View Logs</span></div>
       </aside>
       <div class="main">
         <div class="map-wrap"></div>

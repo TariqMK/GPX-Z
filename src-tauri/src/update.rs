@@ -2,7 +2,7 @@
 //! number. Sends one request to api.github.com with the app name and version as User-Agent.
 //! Nothing is downloaded, installed or kept: the UI shows the result and can open the release page.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -176,6 +176,21 @@ fn explain_failure(e: &ureq::Error) -> String {
 
 /// Asks GitHub for the latest release. Blocks for up to 10 s, so call it off the UI thread.
 pub fn check() -> Result<UpdateInfo, String> {
+    let started = Instant::now();
+    let result = ask_github();
+    let ms = started.elapsed().as_millis();
+    match &result {
+        Ok(i) => log::info!(
+            "Checked for updates: latest is {} ({}), {ms} ms",
+            i.latest,
+            i.case
+        ),
+        Err(e) => log::warn!("Update check failed after {ms} ms: {e}"),
+    }
+    result
+}
+
+fn ask_github() -> Result<UpdateInfo, String> {
     let mut resp = agent()
         .get(LATEST_URL)
         .header("User-Agent", &format!("{APP_NAME}/{VERSION}"))
@@ -183,6 +198,7 @@ pub fn check() -> Result<UpdateInfo, String> {
         .call()
         .map_err(|e| explain_failure(&e))?;
     let status = resp.status().as_u16();
+    log::info!("api.github.com: HTTP {status}");
     let body = resp
         .body_mut()
         .with_config()

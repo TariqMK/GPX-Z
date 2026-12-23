@@ -216,6 +216,7 @@ a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outli
   overflow: hidden;
 }
 .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 0; }
+.sidebar-foot { display: flex; justify-content: space-between; margin: auto -16px -16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .brand strong { font-size: 15px; font-weight: 600; }
 .version { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }

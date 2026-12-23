@@ -90,6 +90,11 @@
             <button id="plan-export" class="btn primary" type="button">Export .gpx</button>
           </div>
         </section>
+
+        <footer class="sidebar-foot">
+          <button id="report-btn" class="link-btn" type="button" title="Opens a form on GitHub in your browser. You need a free GitHub account.">Report a Problem…</button>
+          <button id="logs-btn" class="link-btn" type="button">View Logs</button>
+        </footer>
       </aside>
 
       <main class="main">
@@ -150,6 +155,19 @@
         <div class="update-actions">
           <button class="btn small" type="submit" value="close">Close</button>
           <button id="update-open" class="btn small primary" type="submit" value="open">Open release page</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="logs-dialog" class="update-dialog" aria-labelledby="logs-title">
+      <form method="dialog">
+        <h2 id="logs-title" class="update-title">View Logs</h2>
+        <p class="update-headline">Couldn't show the log file. You can find it here:</p>
+        <input id="logs-path" class="logs-path" type="text" readonly aria-label="Log file" />
+        <p id="logs-reason" class="update-detail"></p>
+        <div class="update-actions">
+          <button id="logs-copy" class="btn small" type="button">Copy Path</button>
+          <button class="btn small primary" type="submit">Close</button>
         </div>
       </form>
     </dialog>
